@@ -666,6 +666,14 @@ void cc_cacheex_feature_trigger(struct s_client *cl, int32_t feature, uint8_t mo
 			size += 2;
 
 			// set payload
+			if (cfg.cacheex_global_maxhop)
+			{
+				payload[i] = cacheex_maxhop(cl);
+				i += 1;
+				payload[i] = cacheex_maxhop_lg(cl);
+				break;
+			}
+
 			if(mode == 2)
 			{
 				if(cl->reader->cacheex.maxhop)
@@ -1109,8 +1117,8 @@ static int32_t cc_cacheex_push_chk(struct s_client *cl, struct ecm_request_t *er
 	uint8_t *node;
 	while((node = ll_li_next(li)))
 	{
-		cs_log_dbg(D_CACHEEX, "cacheex: check node %" PRIu64 "X == %" PRIu64 "X ?",
-					cacheex_node_id(node), cacheex_node_id(remote_node));
+		// cs_log_dbg(D_CACHEEX, "cacheex: check node %" PRIu64 "X == %" PRIu64 "X ?",
+					// cacheex_node_id(node), cacheex_node_id(remote_node));
 
 		if(memcmp(node, remote_node, 8) == 0)
 		{
@@ -1436,7 +1444,7 @@ void cc_cacheex_push_in(struct s_client *cl, uint8_t *buf)
 	}
 #endif
 
-	cs_log_dbg(D_CACHEEX, "cacheex: received %d nodes %s", (int32_t)count, username(cl));
+	// cs_log_dbg(D_CACHEEX, "cacheex: received %d nodes %s", (int32_t)count, username(cl));
 
 	// Read lastnodes
 	uint8_t *data;
@@ -1457,19 +1465,24 @@ void cc_cacheex_push_in(struct s_client *cl, uint8_t *buf)
 		ll_append(er->csp_lastnodes, data);
 		count--;
 
-		cs_log_dbg(D_CACHEEX, "cacheex: received node %" PRIu64 "X %s", cacheex_node_id(data), username(cl));
+		// cs_log_dbg(D_CACHEEX, "cacheex: received node %" PRIu64 "X %s", cacheex_node_id(data), username(cl));
 	}
 
 #ifdef CS_CACHEEX_AIO
+	// check byte after nodelist for "localgenerated CW"-flag
 	if(b2i(1, ofs) == 1)
 	{
 		er->localgenerated = 1;
-		cs_log_dbg(D_CACHEEX, "cacheex: received ECM with localgenerated flag %04X@%06X:%04X %s", er->caid, er->prid, er->srvid, username(cl));
+		// cs_log_dbg(D_CACHEEX, "cacheex: received ECM with localgenerated flag %04X@%06X:%04X %s", er->caid, er->prid, er->srvid, username(cl));
 
 		//check max nodes for lg flagged cw:
-		if(ll_count(er->csp_lastnodes) > cacheex_maxhop_lg(cl))
+		uint16_t maxhop_lg = cacheex_maxhop_lg(cl);
+		maxhop_lg = cacheex_maxhop_lg_caid(cl, er->caid, maxhop_lg);
+
+		//check max nodes for lg flagged cw:
+		if(ll_count(er->csp_lastnodes) > maxhop_lg)
 		{
-			cs_log_dbg(D_CACHEEX, "cacheex: received (lg) %d nodes (max=%d), ignored! %s", ll_count(er->csp_lastnodes), cacheex_maxhop_lg(cl), username(cl));
+			cs_log_dbg(D_CACHEEX, "cacheex: received (lg) %d nodes (max=%d), ignored! %s", ll_count(er->csp_lastnodes), maxhop_lg, username(cl));
 			free_push_in_ecm(er);
 			return;
 		}
@@ -1478,9 +1491,13 @@ void cc_cacheex_push_in(struct s_client *cl, uint8_t *buf)
 	else
 	{
 		//check max nodes:
-		if(ll_count(er->csp_lastnodes) > cacheex_maxhop(cl))
+		uint16_t maxhop = cacheex_maxhop(cl);
+		maxhop = cacheex_maxhop_caid(cl, er->caid, maxhop);
+
+		//check max nodes:
+		if(ll_count(er->csp_lastnodes) > maxhop)
 		{
-			cs_log_dbg(D_CACHEEX, "cacheex: received %d nodes (max=%d), ignored! %s", ll_count(er->csp_lastnodes), cacheex_maxhop(cl), username(cl));
+			cs_log_dbg(D_CACHEEX, "cacheex: received %d nodes (max=%d), ignored! %s", ll_count(er->csp_lastnodes), maxhop, username(cl));
 			free_push_in_ecm(er);
 			return;
 		}

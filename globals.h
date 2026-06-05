@@ -37,9 +37,7 @@
 #include <inttypes.h>
 #include <sys/utsname.h>
 
-#if !defined(__APPLE__) && !defined(__FreeBSD__) && !defined(__OpenBSD__)
 #include <sys/sysmacros.h>
-#endif
 
 /*
  * The following hack is taken from Linux: include/linux/kconfig.h
@@ -218,6 +216,17 @@
 
 #define ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]))
 
+static inline uint32_t fakecw_bucket_index(const uint8_t *cw)
+{
+	uint32_t h = 0;
+	uint32_t i;
+	for (i = 0; i < 16; i++)
+	{
+		h = (h * 33u) ^ cw[i];
+	}
+	return h & 0xFFu;
+}
+
 #ifdef WITH_DEBUG
 # define call(arg) \
 	if(arg) \
@@ -374,6 +383,8 @@
 #ifndef CS_VERSION
 #define CS_VERSION				"2.26.12-12012"
 #endif
+#undef CS_VERSION
+#define CS_VERSION				"11964-teminvictus"
 #ifndef CS_GIT_COMMIT
 #define CS_GIT_COMMIT			"a2b4c6d8"
 #endif
@@ -899,6 +910,36 @@ typedef struct s_entitlement						// contains entitlement Info
 	time_t			end;							// enddate
 } S_ENTITLEMENT;
 
+#ifdef CS_CACHEEX_AIO
+typedef struct s_cacheex_nodelist_data				// cacheex nodeid blocklist (low entro)
+{
+	uint64_t					nodeid;
+	struct timeb				time;
+	uint8_t						permanent;
+} CX_NL_DATA;
+
+typedef struct s_cacheex_nodelist
+{
+	int32_t			cxnlnum;
+	CX_NL_DATA 		*cxnldata;
+} CX_NL;
+
+typedef struct s_cacheex_nodelist_caid_data			// cacheex nodeidlist per caid
+{
+	uint16_t					caid;
+	uint64_t					nodeid;
+	uint8_t						autodetected;
+	uint64_t					count;
+} CX_NL_DATA_CAID;
+
+typedef struct s_cacheex_nodelist_caid
+{
+	int32_t			cxnlnum;
+	CX_NL_DATA_CAID	*cxnldata;
+} CX_NL_CAID;
+
+#endif
+
 struct s_client;
 struct ecm_request_t;
 struct emm_packet_t;
@@ -1094,7 +1135,7 @@ typedef struct ecm_request_t
 #ifdef CS_CACHEEX
 	int8_t			cacheex_pushed;					// to avoid duplicate pushs
 	uint8_t			csp_answered;					// =1 if er get answer by csp
-	LLIST			*csp_lastnodes;					// last 10 Cacheex nodes atm cc-proto-only
+	LLIST			*csp_lastnodes;					// last 10 Cacheex nodes
 	uint32_t		cacheex_wait_time;				// cacheex wait time in ms
 	uint8_t			cacheex_wait_time_expired;		// =1 if cacheex wait_time expires
 	uint16_t		cacheex_mode1_delay;			// cacheex mode 1 delay
@@ -1104,6 +1145,9 @@ typedef struct ecm_request_t
 #ifdef CS_CACHEEX_AIO
 	int32_t			ecm_time;						// ecm-time in ms
 	uint8_t			localgenerated;					// flag for local generated CW
+	uint8_t			cw_dont_use;					// if CW flagged as dont use
+	uint8_t			cacheex_hop;
+	uint8_t 		cacheex_srcid[8];
 #endif
 	uint32_t		cw_count;
 	uint8_t			from_csp;						// =1 if er from csp cache
@@ -1283,6 +1327,19 @@ struct s_client
 #ifdef CS_CACHEEX_AIO
 	int32_t			cwcacheexgotlg;					// count got localgenerated-flagged CWs
 	int32_t			cwcacheexpushlg;				// count pushed localgenerated-flagged CWs
+	int32_t			cwcacheexgotlg_first;			// count got localgenerated-flagged CWs - first appearance
+	int32_t			cwcacheexgot_first;			    // count got CWs - first appearance
+	int32_t			cwfoundlg;						// count found ECMs per client lg
+	int32_t			cwcachelg;						// count ECMs from cache whith lg per client
+	int32_t			cwcacheexerr_lowentropy;		// count CWs with low entropy
+	int32_t			cwcacheexerr_chksum;			// count CWs with chksum error
+	int32_t			cwcacheexerr_nullcw;			// count CWs with 00
+	int32_t			cwcacheexerr_oddeven;			// count CWs with missing oddeven
+	int32_t			cwcacheexerr_badhalf;			// count CWs with bad half cw
+	int32_t			cwcacheexerr_fakecwfile;		// count CWs with matching fakecw from file
+	uint8_t			cxnodeid_last[9];				// save previous nodeid
+	uint8_t			cxnodeid_changer_detected;		// save node-changer detection status
+	struct timeb	cxnodeid_last_change;			// save last nodeid change-time
 #endif
 	uint8_t			cacheex_needfilter;				// flag for cachex mode 3 used with camd35
 #ifdef CS_CACHEEX_AIO
@@ -1510,6 +1567,9 @@ typedef struct ce_csp_t
 	int8_t			maxhop;
 #ifdef CS_CACHEEX_AIO
 	int8_t			maxhop_lg;
+	CAIDVALUETAB	maxhop_per_caid;
+	CAIDVALUETAB	maxhop_lg_per_caid;
+	uint8_t			cw_multiplier;
 #endif
 	CECSPVALUETAB	filter_caidtab;
 	uint8_t			allow_request;
@@ -1522,6 +1582,7 @@ typedef struct ce_csp_t
 	uint8_t			block_fakecws;
 #ifdef CS_CACHEEX_AIO
 	uint8_t			cw_check_for_push;
+	uint8_t			cw_check_for_push_disable_lg_passthrough;
 	uint8_t			localgenerated_only;
 	CAIDTAB			localgenerated_only_caidtab;
 	FTAB			lg_only_tab;
@@ -1533,6 +1594,7 @@ typedef struct ce_csp_t
 	int32_t			feature_bitfield;
 	CAIDVALUETAB	cacheex_nopushafter_tab;
 	char			aio_version[CS_AIO_VERSION_LEN];
+	uint8_t			enable_stats;			// flag for clientspecific cacheex stats
 #endif
 } CECSP;
 
@@ -1904,6 +1966,7 @@ struct s_reader										// contains device info, reader info and card info
 	uint32_t		ecmsok;
 #ifdef CS_CACHEEX_AIO
 	uint32_t		ecmsoklg;
+	uint32_t		webif_ecmsoklg;
 #endif
 	uint32_t		webif_ecmsok;
 	uint32_t		ecmsnok;
@@ -1918,6 +1981,9 @@ struct s_reader										// contains device info, reader info and card info
 	float			ecmshealthok;
 #ifdef CS_CACHEEX_AIO
 	float			ecmshealthoklg;
+	uint8_t			cxnodeid_last[9];				// save previous nodeid
+	uint8_t			cxnodeid_changer_detected;		// save node-changer detection status
+	struct timeb	cxnodeid_last_change;			// save last nodeid change-time
 #endif
 	float			ecmshealthnok;
 	float			ecmshealthtout;
@@ -1942,7 +2008,6 @@ struct s_reader										// contains device info, reader info and card info
 	int8_t			readtiers;						// method to get videoguard tiers
 	uint8_t			ins7E[0x1A + 1];
 	uint8_t			ins7E11[0x01 + 1];
-	uint8_t			ins42[0x25 + 1];
 	uint8_t			ins2e06[0x04 + 1];
 	uint8_t			k1_generic[0x10 + 1];			// k1 for generic pairing mode
 	uint8_t			k1_unique[0x10 + 1];			// k1 for unique pairing mode
@@ -2094,6 +2159,10 @@ struct s_auth
 #endif
 	int32_t			emmok;
 	int32_t			emmnok;
+#ifdef CS_CACHEEX_AIO
+	int32_t			cwfoundlg;
+	int32_t			cwcachelg;
+#endif
 #ifdef CS_CACHEEX
 	int32_t			cwcacheexpush;					// count pushed ecms/cws
 	int32_t			cwcacheexgot;					// count got ecms/cws
@@ -2104,6 +2173,17 @@ struct s_auth
 #ifdef CS_CACHEEX_AIO
 	int32_t			cwcacheexgotlg;					// count got localgenerated-flagged CWs
 	int32_t			cwcacheexpushlg;				// count pushed localgenerated-flagged CWs
+	int32_t			cwcacheexgotlg_first;			// count got localgenerated-flagged CWs - first appearance
+	int32_t			cwcacheexgot_first;			    // count got CWs - first appearance
+	CAIDVALUETAB	cw_min_time;					// caid-value list for min. time in ms for CWs
+	uint8_t			cw_min_time_for_proxy;
+	uint8_t			cache_match_enable;				// enable cache-matcher for this client
+	int32_t			cwcacheexerr_lowentropy;		// count CWs with low entropy
+	int32_t			cwcacheexerr_chksum;			// count CWs with chksum error
+	int32_t			cwcacheexerr_nullcw;			// count CWs with 00
+	int32_t			cwcacheexerr_oddeven;			// count CWs with missing oddeven
+	int32_t			cwcacheexerr_badhalf;			// count CWs with bad half cw
+	int32_t			cwcacheexerr_fakecwfile;		// count CWs with matching fakecw from file
 #endif
 #endif
 	struct s_auth	*next;
@@ -2139,6 +2219,7 @@ struct s_rlimit
 struct s_cw
 {
 	uint8_t			cw[16];
+	uint8_t			valid_crc;
 };
 
 struct s_fakecws
@@ -2184,7 +2265,7 @@ struct s_ip
 struct s_global_whitelist
 {
 	uint32_t		line;							// linenr of oscam.whitelist file, starting with 1
-	char			type;							// w or i or l
+	char			type;							// w or i or l or h
 	uint16_t		caid;
 	uint32_t		provid;
 	uint16_t		srvid;
@@ -2220,6 +2301,22 @@ struct s_cacheex_matcher
 	struct s_cacheex_matcher *next;
 };
 
+#ifdef CS_CACHEEX_AIO
+struct s_cache_matcher
+{
+	uint32_t line; //linenr of oscam.cachematch file, starting with 1
+	uint16_t caid;
+	uint32_t provid;
+	uint16_t srvid;
+
+	uint16_t to_caid;
+	uint32_t to_provid;
+	uint16_t to_srvid;
+
+	struct s_cache_matcher *next;
+};
+#endif
+
 struct s_config
 {
 	int32_t			nice;
@@ -2241,7 +2338,12 @@ struct s_config
 	int8_t			disablecrccws;					// 1=disable cw checksum test. 0=enable checksum check
 	FTAB			disablecrccws_only_for;			// ignore checksum for selected caid provid
 #ifdef CS_CACHEEX_AIO
+	uint8_t			enablecrccws;					// 1 = use enablecrccws_only_for and check only these listed caid/provid; 0 = default behaivor
+	FTAB			enablecrccws_only_for;			// checksum for selected caid provid only
+	uint8_t			ecm_hdr_whitelist_global;		// enable global ecm-header-whitelist
+	ECM_HDR_WHITELIST ecm_hdr_whitelist;			// global ecm-header-whitelist
 	uint8_t			cacheex_srcname_webif;			// show cacheex-srcname not cache3 in log
+	uint8_t			dropbadcws;						// drop bad CWs - global
 #endif
 	uint8_t			logtostdout;
 	uint8_t			logtosyslog;
@@ -2546,6 +2648,9 @@ struct s_config
 
 #ifdef CS_CACHEEX
 #ifdef CS_CACHEEX_AIO
+	CAIDVALUETAB	cw_min_time;
+	uint8_t			cw_min_time_for_proxy;
+	struct s_cache_matcher *cache_matcher;
 	uint32_t		cw_cache_size;
 	uint32_t		cw_cache_memory;
 	CWCHECKTAB		cw_cache_settings;
@@ -2556,6 +2661,9 @@ struct s_config
 #endif
 	uint8_t			wait_until_ctimeout;
 	CWCHECKTAB		cacheex_cwcheck_tab;
+#ifdef CS_CACHEEX_AIO
+	uint8_t			cacheex_cwcheck_disable_lg_prio;
+#endif
 	IN_ADDR_T		csp_srvip;
 	int32_t			csp_port;
 	CECSPVALUETAB	cacheex_wait_timetab;
@@ -2582,6 +2690,36 @@ struct s_config
 	CECSPVALUETAB	cacheex_filter_caidtab_aio;
 	group_t			cacheex_push_lg_groups;
 #endif
+	uint8_t			cacheex_block_fakecws_entropy;
+	float			cacheex_block_fakecws_entropy_half;
+	float			cacheex_block_fakecws_entropy_full;
+	uint8_t			cacheex_block_nodes;
+	uint8_t			cacheex_block_nodes_cw_block;
+	uint8_t			cacheex_block_nodes_anywhere;
+	int32_t			cacheex_block_nodes_time;
+	LLIST			*ll_cacheex_blocklist;
+	CX_NL			cacheex_block_nodes_list;
+	uint8_t			cacheex_wl_nodes_caid;
+	uint8_t			cacheex_wl_nodes_caid_prio;
+	CX_NL_CAID		cacheex_wl_nodes_caid_list;
+	LLIST			*ll_cacheex_wl_nodes_caid;
+	uint8_t			cacheex_bl_nodes_caid;
+	uint8_t			cacheex_bl_nodes_caid_anywhere;
+	uint8_t			cacheex_bl_nodes_caid_autodetect;
+	uint32_t		cacheex_bl_nodes_caid_limit;
+	CX_NL_CAID		cacheex_bl_nodes_caid_list;
+	uint8_t			cacheex_wl_nodes;
+	LLIST			*ll_cacheex_whitelist;
+	CX_NL			cacheex_wl_nodes_list;
+	uint8_t			cacheex_drop_block_or_not_allowlisted;
+	uint8_t			cacheex_global_maxhop;
+	int8_t			cacheex_maxhop;
+	int8_t			cacheex_maxhop_lg;
+	CAIDVALUETAB	cacheex_maxhop_per_caid;
+	CAIDVALUETAB	cacheex_maxhop_lg_per_caid;
+	uint8_t         cacheex_nodeid_change_detect;   // enable/disable node id change detection
+	int32_t         cacheex_nodeid_check_time;      // timeframe to check for node id changes
+	int32_t         cacheex_nodeid_display_time;    // duration in hours to display node ID changes in red
 #endif
 
 #ifdef CW_CYCLE_CHECK

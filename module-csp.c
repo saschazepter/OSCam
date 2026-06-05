@@ -231,8 +231,11 @@ static int32_t csp_recv(struct s_client *client, uint8_t *buf, int32_t l)
 			parse_request(er, buf + 5);
 
 			ECM_REQUEST *result = check_cache(er, client);
-
+#ifdef CS_CACHEEX_AIO
+			if (result && !result->cw_dont_use)
+#else
 			if(result)
+#endif
 			{
 
 				er->rc = E_FOUND;

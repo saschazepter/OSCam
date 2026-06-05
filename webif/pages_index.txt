@@ -13,12 +13,14 @@ JSONENTITLEMENTS              api.json/entitlements.json
 JSONENTITLEMENTBIT            api.json/entitlementbit.json
 JSONFOOTER                    api.json/footer.json
 JSONHEADER                    api.json/header.json
+JSONHEADERAIO                 api.json/header_aio.json                                    CS_CACHEEX_AIO
 JSONREADER                    api.json/reader.json
 JSONREADERBIT                 api.json/readerbit.json
 JSONSTATUS                    api.json/status.json
 JSONSTATUSBIT                 api.json/status_statusbits.json
 JSONUSER                      api.json/user.json
 JSONUSERBIT                   api.json/userbit.json
+JSONUSERAIOBIT                api.json/useraiobit.json                                    CS_CACHEEX_AIO
 
 APICCCAMCARDLIST              api.xml/cccamcardlist.xml                                   MODULE_CCCAM
 APICCCAMCARDBIT               api.xml/cccamcardlist_cardlist.xml                          MODULE_CCCAM
@@ -307,7 +309,9 @@ SYSTEMINFOBIT                 status/status_systeminfo.html
 SUSER                         status/status_user.html
 SUSERICON                     status/status_usericon.html
 USERINFOBIT                   status/status_userinfo.html
+USERINFOAIOBIT                status/status_userinfoaio.html                              CS_CACHEEX_AIO
 READERINFOBIT                 status/status_readerinfo.html
+READERINFOAIOBIT              status/status_readerinfoaio.html                            CS_CACHEEX_AIO
 
 USEREDIT                      user_edit/user_edit.html
 USEREDITAIO                   user_edit/user_editaio.html                                 CS_CACHEEX_AIO
@@ -322,11 +326,13 @@ USEREDITSIDNOBIT              user_edit/user_edit_sidnobit.html
 USEREDITSIDOKBIT              user_edit/user_edit_sidokbit.html
 
 USERCONFIGLIST                userconfig/userconfig.html
+USERCONFIGLISTAIO             userconfig/userconfigaio.html                               CS_CACHEEX_AIO
 USERANTICASC                  userconfig/userconfig_anticascbit.html                      CS_ANTICASC
 CWANTICASCTHV                 userconfig/userconfig_cwanticascthv.html                    CS_ANTICASC
 USERCWCYCLE                   userconfig/userconfig_cwcyclebit.html                       CW_CYCLE_CHECK
 CWCYCLETHV                    userconfig/userconfig_cwcyclethv.html                       CW_CYCLE_CHECK
 USERCONFIGLISTBIT             userconfig/userconfig_entry.html
+USERCONFIGLISTAIOBIT          userconfig/userconfig_entry_aio.html                        CS_CACHEEX_AIO
 CWANTICASCTBV                 userconfig/userconfig_entry_cwanticasctbv.html              CS_ANTICASC
 CWCYCLETBV                    userconfig/userconfig_entry_cwcycletbv.html                 CW_CYCLE_CHECK
 USERCONFIGLASTCHANEL          userconfig/userconfig_lastchannelicon.html

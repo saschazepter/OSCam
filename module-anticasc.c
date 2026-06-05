@@ -436,7 +436,7 @@ void insert_zaplist(ECM_REQUEST *er, struct s_client *client)
 		{
 			if(zaptime-zap_caid_weight*2 < client->client_zap_list[k].lasttime)
 			{
-				cs_log_dbg(D_TRACE, "[zaplist] update Entry [%i] for Client: %s  %04X@%06X/%04X/%04X TIME: %" PRId64 " Diff: %" PRId64 " zcw: %i(%i)", k, username(client), er->caid, er->prid, er->chid, er->srvid, (int64_t)zaptime, (int64_t)(zaptime - client->client_zap_list[k].lasttime), zap_caid_weight, zap_caid_weight*2);
+				cs_log_dbg(D_TRACE | D_LB, "[zaplist] update Entry [%i] for Client: %s  %04X@%06X/%04X/%04X TIME: %" PRId64 " Diff: %" PRId64 " zcw: %i(%i)", k, username(client), er->caid, er->prid, er->chid, er->srvid, (int64_t)zaptime, (int64_t)(zaptime - client->client_zap_list[k].lasttime), zap_caid_weight, zap_caid_weight*2);
 				client->client_zap_list[k].lasttime = zaptime;
 				if(client->client_zap_list[k].request_stage < 10)
 				{
@@ -460,13 +460,13 @@ void insert_zaplist(ECM_REQUEST *er, struct s_client *client)
 				client->client_zap_list[k].sid = er->srvid;
 				client->client_zap_list[k].request_stage = 1; //need for ACoSC
 				client->client_zap_list[k].lasttime = zaptime;
-				cs_log_dbg(D_TRACE, "[zaplist] new Entry [%i] for Client: %s  %04X@%06X/%04X/%04X TIME: %" PRId64, k, username(client), er->caid, er->prid, er->chid, er->srvid, (int64_t)zaptime);
+				cs_log_dbg(D_TRACE | D_LB, "[zaplist] new Entry [%i] for Client: %s  %04X@%06X/%04X/%04X TIME: %" PRId64, k, username(client), er->caid, er->prid, er->chid, er->srvid, (int64_t)zaptime);
 				new_zaplist_entry = true;
 				break;
 			}
 		}
 		if(!new_zaplist_entry)
-			{ cs_log_dbg(D_TRACE, "[zaplist] no free slot for client: %s", username(client)); }
+			{ cs_log_dbg(D_TRACE | D_LB, "[zaplist] no free slot for client: %s", username(client)); }
 
 		if(client->account->acosc_user_zap_count_start_time+60 > zaptime)
 			{ client->account->acosc_user_zap_count ++; }
@@ -474,7 +474,7 @@ void insert_zaplist(ECM_REQUEST *er, struct s_client *client)
 		{
 			client->account->acosc_user_zap_count_start_time = zaptime;
 			client->account->acosc_user_zap_count = 0;
-			cs_log_dbg(D_TRACE, "[zaplist] Client: %s reset acosc_user_zap_count_start_time", username(client));
+			cs_log_dbg(D_TRACE | D_LB, "[zaplist] Client: %s reset acosc_user_zap_count_start_time", username(client));
 			for(k=0; k<15 ; k++)
 			{
 				if(client->client_zap_list[k].lasttime > zaptime-60)
@@ -482,7 +482,7 @@ void insert_zaplist(ECM_REQUEST *er, struct s_client *client)
 					client->account->acosc_user_zap_count ++;
 				}
 			}
-			cs_log_dbg(D_TRACE, "[zaplist] Client: %s zap_count: %i", username(client), client->account->acosc_user_zap_count);
+			cs_log_dbg(D_TRACE | D_LB, "[zaplist] Client: %s zap_count: %i", username(client), client->account->acosc_user_zap_count);
 		}
 	}
 }

@@ -19,6 +19,7 @@
 		"lca":"##LCA##",
 		"lcb":"##LCB##",
 		"stats":{
+			##JSONUSERAIOBIT##
 			"idle":"##IDLESECS##",
 			"cwok":"##CWOK##",
 			"cwnok":"##CWNOK##",

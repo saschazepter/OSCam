@@ -502,6 +502,12 @@ static const struct config_list account_opts[] =
 	DEF_OPT_INT8("cacheex_maxhop"              , OFS(cacheex.maxhop),          0),
 #ifdef CS_CACHEEX_AIO
 	DEF_OPT_INT8("cacheex_maxhop_lg"           , OFS(cacheex.maxhop_lg),       0),
+	DEF_OPT_FUNC("cacheex_maxhop_caid"         , OFS(cacheex.maxhop_per_caid), caidvaluetab_fn),
+	DEF_OPT_FUNC("cacheex_maxhop_lg_caid"      , OFS(cacheex.maxhop_lg_per_caid), caidvaluetab_fn),
+	DEF_OPT_UINT8("cacheex_multiplier"         , OFS(cacheex.cw_multiplier),   0),
+	DEF_OPT_FUNC("cw_min_time"                 , OFS(cw_min_time),             caidvaluetab_fn),
+	DEF_OPT_UINT8("cw_min_time_for_proxy"      , OFS(cw_min_time_for_proxy),   0),
+	DEF_OPT_UINT8("cache_match_enable"         , OFS(cache_match_enable),      0),
 #endif
 	DEF_OPT_FUNC("cacheex_ecm_filter"          , OFS(cacheex.filter_caidtab),  cacheex_hitvaluetab_fn),
 	DEF_OPT_UINT8("cacheex_drop_csp"           , OFS(cacheex.drop_csp),        0),
@@ -516,6 +522,7 @@ static const struct config_list account_opts[] =
 	DEF_OPT_FUNC_X("disablecrccacheex_only_for", OFS(disablecrccacheex_only_for), ftab_fn, FTAB_ACCOUNT | FTAB_IGNCRCCEX4USERONLYFOR),
 #ifdef CS_CACHEEX_AIO
 	DEF_OPT_UINT8("cacheex_cw_check_for_push"  , OFS(cacheex.cw_check_for_push), 0),
+	DEF_OPT_UINT8("cacheex_cw_check_for_push_disable_lg_passthrough", OFS(cacheex.cw_check_for_push_disable_lg_passthrough), 0),
 	DEF_OPT_UINT8("cacheex_lg_only_remote_settings", OFS(cacheex.lg_only_remote_settings), 1),
 	DEF_OPT_UINT8("cacheex_localgenerated_only", OFS(cacheex.localgenerated_only), 0),
 	DEF_OPT_FUNC("cacheex_localgenerated_only_caid", OFS(cacheex.localgenerated_only_caidtab), check_caidtab_fn),
@@ -525,6 +532,7 @@ static const struct config_list account_opts[] =
 	DEF_OPT_FUNC("cacheex_localgenerated_only_in_caid", OFS(cacheex.localgenerated_only_in_caidtab), check_caidtab_fn),
 	DEF_OPT_FUNC_X("cacheex_lg_only_in_tab"    , OFS(cacheex.lg_only_in_tab),   ftab_fn, 0),
 	DEF_OPT_FUNC("cacheex_nopushafter"         , OFS(cacheex.cacheex_nopushafter_tab), caidvaluetab_fn),
+	DEF_OPT_UINT8("cacheex_enable_stats"       , OFS(cacheex.enable_stats),    0),
 #endif
 #endif
 #ifdef MODULE_CCCAM
@@ -687,6 +695,9 @@ int32_t init_free_userdb(struct s_auth *ptr)
 		ftab_clear(&ptr->cacheex.lg_only_tab);
 		ftab_clear(&ptr->cacheex.lg_only_in_tab);
 		caidvaluetab_clear(&ptr->cacheex.cacheex_nopushafter_tab);
+		caidvaluetab_clear(&ptr->cw_min_time);
+		caidvaluetab_clear(&ptr->cacheex.maxhop_per_caid);
+		caidvaluetab_clear(&ptr->cacheex.maxhop_lg_per_caid);
 #endif
 #endif
 #ifdef WITH_LB

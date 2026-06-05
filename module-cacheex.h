@@ -1,9 +1,9 @@
 #ifndef MODULE_CACHEEX_H_
 #define MODULE_CACHEEX_H_
 
-static inline uint64_t cacheex_node_id(void *var)
+static inline uint64_t cacheex_node_id(const void *var)
 {
-	uint64_t *x = var;
+	const uint64_t *x = var;
 	return *x;
 }
 
@@ -22,7 +22,9 @@ int32_t cacheex_add_stats(struct s_client *cl, uint16_t caid, uint16_t srvid, ui
 );
 int8_t cacheex_maxhop(struct s_client *cl);
 #ifdef CS_CACHEEX_AIO
+int8_t cacheex_maxhop_caid(struct s_client *cl, uint16_t caid, uint16_t maxhop);
 int8_t cacheex_maxhop_lg(struct s_client *cl);
+int8_t cacheex_maxhop_lg_caid(struct s_client *cl, uint16_t caid, uint16_t maxhop);
 #endif
 
 #ifdef CS_CACHEEX
@@ -50,6 +52,9 @@ void cacheex_timeout(ECM_REQUEST *er);
 char* cxaio_ftab_to_buf(FTAB *lg_only_ftab);
 FTAB caidtab2ftab(CAIDTAB *ctab);
 void caidtab2ftab_add(CAIDTAB *lgonly_ctab, FTAB *lgonly_tab);
+void cacheex_cleanup_blocklist(void);
+void cacheex_list_hop_nodeids(ECM_REQUEST *er);
+void cacheex_update_nodeid_change(struct s_client *cl, const uint8_t *nodeid);
 #define CACHEEX_FEATURES 127
 #endif
 #else

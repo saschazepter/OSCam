@@ -16,6 +16,7 @@
 	<DIV ID="subnav">
 		<UL ID="nav">
 			<LI CLASS="configmenu"><A HREF="cacheex.html?action=resetallcacheexstats">Reset CacheEX-Stats</A></LI>
+			<LI CLASS="configmenu"><A HREF="cacheex.html?action=resetnodeidchanges">Reset NodeID Changes</A></LI>
 ##TPLPOLLINGSET##
 		</UL>
 	</DIV>
@@ -27,7 +28,7 @@
 	</DIV>
 	<TABLE ID="dataTable" CLASS="stats">
 		<THEAD>
-			<TR><TH COLSPAN="15">CacheEX Stats for ##OWN_CACHEEX_NODEID##</TH></TR>
+			<TR><TH COLSPAN="26">CacheEX Stats for ##OWN_CACHEEX_NODEID##</TH></TR>
 			<TR id="headline">
 				<TH>Direction</TH>
 				<TH data-sort="string-ins" class="sortable">Type</TH>
@@ -38,12 +39,22 @@
 				<TH data-sort="int" class="sortable">Push</TH>
 				<TH data-sort="int" class="sortable">Push(lg)</TH>
 				<TH data-sort="int" class="sortable">Got</TH>
+				<TH data-sort="int" class="sortable">Got 1st</TH>
 				<TH data-sort="int" class="sortable">Got(lg)</TH>
+				<TH data-sort="int" class="sortable">Got(lg) 1st</TH>
+				<TH data-sort="int" class="sortable">Got - sum 1st</TH>
+				<TH data-sort="float" class="sortable">Got - rel 1st</TH>
 				<TH data-sort="int" class="sortable">Hit</TH>
 				<TH data-sort="float" class="sortable">Hit %</TH>
 				<TH data-sort="int" class="sortable">CWC Info</TH>
 				<TH data-sort="int" class="sortable">CW Diff</TH>
 				<TH data-sort="int" class="sortable">CW Err</TH>
+				<TH data-sort="int" class="sortable">ERR BADHALF</TH>
+				<TH data-sort="int" class="sortable">ERR CHKSUM</TH>
+				<TH data-sort="int" class="sortable">ERR FAKECWFILE</TH>
+				<TH data-sort="int" class="sortable">ERR LOWENTROPY</TH>
+				<TH data-sort="int" class="sortable">ERR NULLCW</TH>
+				<TH data-sort="int" class="sortable">ERR ODDEVEN</TH>
 			</TR>
 		</THEAD>
 		<TBODY>
@@ -51,6 +62,21 @@
 ##TABLEREADERROWS##
 		</TBODY>
 	</TABLE>
+	<DIV style="padding-top: 10px;">
+	<TABLE>
+		<TBODY CLASS="statuscacheexinfo ##DISPLAYCACHEEXAIOINFO##">
+			<TR><TH COLSPAN="2" CLASS="nameinfo" style="text-align: center;">block / allowlist infos</TH></TR>
+			<TR>
+				<TH onclick="sortUL('#cacheexagnodelist');">NOT blocklisted source-node-ids:<BR />(bold: static whitelisted | red: autodetected fake CW)</TH>
+				<TH onclick="sortUL('#cacheexblist');">dynamic blocklisted source-node-ids:<BR />(bold: static blocklisted | red: static whitelisted)</TH>
+			</TR>
+			<TR>
+				<TD id="cacheexagnodelist"><UL>##CACHEEXAGNODELISTDYN##</UL></TD>
+				<TD id="cacheexblist" style="vertical-align: top;"><UL>##CACHEEXBLYN##</UL></TD>
+			</TR>
+		</TBODY>
+	</TABLE>
+	</DIV>
 <DIV CLASS="info">
 <TABLE CLASS="infotable">
 ##TPLCACHEEXAIOINFOBIT##

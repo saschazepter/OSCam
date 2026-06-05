@@ -306,7 +306,7 @@ static char *get_emmlog_filename(char *dest, size_t destlen, const char *basefil
 	return dest;
 }
 
-static void saveemm(struct s_reader *aureader, EMM_PACKET *ep, const char *proceded)
+void saveemm(struct s_reader *aureader, EMM_PACKET *ep, const char *proceded)
 {
 	FILE *fp_log;
 	char tmp[17];

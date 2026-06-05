@@ -1,6 +1,15 @@
 var oReloadTimer = null;
 var oCounterTimer = null;
 
+function sortUL(selector) {
+	var $ul = $(selector);
+	$ul.find('li').sort(function (a, b) {
+		var upA = parseInt($(a).text().substr($(a).text().lastIndexOf(":")+1, $(a).text().length));
+		var upB = parseInt($(b).text().substr($(b).text().lastIndexOf(":")+1, $(b).text().length));
+		return (upA > upB) ? -1 : (upA < upB) ? 1 : 0;
+	}).appendTo(selector);
+};
+
 function reloadDocument() {
 	if(!withquery) history.pushState('', document.title, window.location.pathname);
 	else if (window.location.href.match(/(&amp;|&)action=\w+/)) history.pushState('', document.title, window.location.href.replace(/(&amp;|&)action=\w+/,''));
@@ -627,6 +636,12 @@ function updateUserpage(data) {
 			if (!is_nopoll('usercol21')) {
 				$(uid + " td.usercol21").text(item.user.stats.n_requ_m);
 			}
+			if (!is_nopoll('usercol26')) {
+				$(uid + " td.usercol26").text(item.user.stats.cwcachelg);
+			}
+			if (!is_nopoll('usercol27')) {
+				$(uid + " td.usercol27").text(item.user.stats.cwoklg);
+			}
 			break;
 
 		case 'connected':
@@ -1060,14 +1075,14 @@ function fillStatus(list, type, data) {
  *	Statuspage Functions: Update Totals cacheEx
  */
 function updateCacheextotals(data) {
-	fillStatus(["total_cachexpush", "total_cachexgot", "rel_cachexhit", "total_cachesize"], "totals", data);
+	fillStatus(["total_cachexpush", "total_cachexgot", "rel_cachexhit", "total_cachesize", "total_cachesize_lg", "total_cachexpushlg", "total_cachexgotlg", "rel_cachexpushlg", "rel_cachexgotlg", "blocklist_size"], "totals", data);
 }
 
 /*
  *	Statuspage Functions: Update Totals User + Totals Reader + ECM + EMM
  */
 function updateTotals(data) {
-	fillStatus(["total_users", "total_active", "total_connected", "total_online", "total_disabled", "total_expired", "total_readers", "total_active_readers", "total_connected_readers", "total_disabled_readers", "total_cwok", "total_cwok_readers", "rel_cwok", "rel_cwok_readers", "total_cwcache", "rel_cwcache", "total_cwnok", "total_cwnok_readers", "rel_cwnok", "rel_cwnok_readers", "total_cwtout", "total_cwtout_readers", "rel_cwtout", "rel_cwtout_readers", "total_cwign", "total_ecm_min", "total_cw", "total_cwpos", "total_cwpos_readers", "rel_cwpos", "rel_cwpos_readers", "total_cwneg", "total_cwneg_readers", "rel_cwneg", "rel_cwneg_readers", "total_emok", "rel_emok", "total_emnok", "rel_emnok", "total_em", "total_elenr", "total_eheadr", "total_emmerroruk_readers", "total_emmerrorg_readers", "total_emmerrors_readers", "total_emmerroruq_readers", "total_emmwrittenuk_readers", "total_emmwritteng_readers", "total_emmwrittens_readers", "total_emmwrittenuq_readers", "total_emmskippeduk_readers", "total_emmskippedg_readers", "total_emmskippeds_readers", "total_emmskippeduq_readers", "total_emmblockeduk_readers", "total_emmblockedg_readers", "total_emmblockeds_readers", "total_emmblockeduq_readers", "total_sum_all_readers_ecm", "total_sum_all_readers_emm"], "totals", data);
+	fillStatus(["total_users", "total_active", "total_connected", "total_online", "total_disabled", "total_expired", "total_readers", "total_active_readers", "total_connected_readers", "total_disabled_readers", "total_cwok", "total_cwok_readers", "rel_cwok", "rel_cwok_readers", "total_cwcache", "rel_cwcache", "total_cwnok", "total_cwnok_readers", "rel_cwnok", "rel_cwnok_readers", "total_cwtout", "total_cwtout_readers", "rel_cwtout", "rel_cwtout_readers", "total_cwign", "total_ecm_min", "total_cw", "total_cwpos", "total_cwpos_readers", "rel_cwpos", "rel_cwpos_readers", "total_cwneg", "total_cwneg_readers", "rel_cwneg", "rel_cwneg_readers", "total_emok", "rel_emok", "total_emnok", "rel_emnok", "total_em", "total_elenr", "total_eheadr", "total_emmerroruk_readers", "total_emmerrorg_readers", "total_emmerrors_readers", "total_emmerroruq_readers", "total_emmwrittenuk_readers", "total_emmwritteng_readers", "total_emmwrittens_readers", "total_emmwrittenuq_readers", "total_emmskippeduk_readers", "total_emmskippedg_readers", "total_emmskippeds_readers", "total_emmskippeduq_readers", "total_emmblockeduk_readers", "total_emmblockedg_readers", "total_emmblockeds_readers", "total_emmblockeduq_readers", "total_sum_all_readers_ecm", "total_sum_all_readers_emm", "total_cwoklg", "total_cwoklg_readers", "totals.rel_cwoklg", "rel_cwoklg_readers", "total_cwcachelg", "rel_cwcachelg"], "totals", data);
 }
 
 /*

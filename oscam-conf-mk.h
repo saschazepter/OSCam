@@ -30,6 +30,12 @@ extern char *mk_t_cltab(CLASSTAB *clstab);
 extern char *mk_t_emmbylen(struct s_reader *rdr);
 extern char *mk_t_allowedprotocols(struct s_auth *account);
 extern char *mk_t_allowedtimeframe(struct s_auth *account);
+#ifdef CS_CACHEEX_AIO
+extern char *mk_t_cacheex_nodes_list(CX_NL *blocklist);
+extern char *mk_t_cacheex_nodes_caid_list(CX_NL_CAID *nodelist);
+extern char *mk_t_cacheex_auto_good_nodes_list(void);
+extern char *mk_t_cacheex_bl_list(void);
+#endif
 extern void free_mk_t(char *value);
 
 #endif

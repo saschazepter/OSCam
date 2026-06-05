@@ -153,8 +153,11 @@ static int32_t ecm_ratelimit_findspace(struct s_reader *reader, ECM_REQUEST *er,
 							struct ecm_request_t *ecm = NULL;
 							ecm = check_cache(erold, erold->client); //CHECK IF FOUND ECM IN CACHE
 							NULLFREE(erold);
-
+#ifdef CS_CACHEEX_AIO
+							if(ecm && !ecm->cw_dont_use) // found in cache
+#else
 							if(ecm) // found in cache
+#endif
 							{
 								// return controlword of the ecm sitting in the slot!
 								write_ecm_answer(reader, er, ecm->rc, ecm->rcEx, ecm->cw, NULL, 0, &ecm->cw_ex);
@@ -1196,6 +1199,12 @@ void reader_get_ecm(struct s_reader *reader, ECM_REQUEST *er)
 				cs_log_dbg(D_LB, "{client %s, caid %04X, prid %06X, srvid %04X} [reader_get_ecm] ecm already sent to reader %s (%s)", (check_client(er->client) ? er->client->account->usr : "-"), er->caid, er->prid, er->srvid, reader ? reader->label : "-", ea->rc==E_FOUND?"OK":"NOK");
 
 				//e.g. we cannot send timeout, because "ea_temp->er->client" could wait/ask other readers! Simply set not_found if different from E_FOUND!
+#ifdef CS_CACHEEX_AIO
+				if (ea->er->localgenerated)
+				{
+					er->localgenerated = 1;
+				}
+#endif
 				write_ecm_answer(reader, er, (ea->rc==E_FOUND? E_FOUND : E_NOTFOUND), ea->rcEx, ea->cw, NULL, ea->tier, &ea->cw_ex);
 				return;
 			}

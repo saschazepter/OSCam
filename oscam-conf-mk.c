@@ -4,8 +4,20 @@
 #include "oscam-conf-mk.h"
 #include "oscam-net.h"
 #include "oscam-string.h"
+#include "oscam-cache.h"
+#include "oscam-hashtable.h"
+#include "oscam-lock.h"
 
-const char *shortDay[8] = {"SUN","MON","TUE","WED","THU","FRI","SAT","ALL"};
+#ifdef CS_CACHEEX_AIO
+extern hash_table ht_agn_cache;
+extern pthread_rwlock_t agn_cache_lock;
+extern hash_table ht_bl_cache;
+extern pthread_rwlock_t bl_cache_lock;
+extern hash_table ht_wl_cache;
+extern pthread_rwlock_t wl_cache_lock;
+#endif
+
+const char *shortDay[8] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT", "ALL"};
 const char *weekdstr = "SUNMONTUEWEDTHUFRISATALL";
 
 /*
@@ -13,7 +25,8 @@ const char *weekdstr = "SUNMONTUEWEDTHUFRISATALL";
  */
 char *mk_t_caidtab(CAIDTAB *caidtab)
 {
-	if (!caidtab || !caidtab->ctnum) return "";
+	if (!caidtab || !caidtab->ctnum)
+		return "";
 
 	// Max entry length is cs_strlen("1234&ffff:1234,") == 15
 	int32_t i, maxlen = 16 * caidtab->ctnum, pos = 0;
@@ -24,7 +37,7 @@ char *mk_t_caidtab(CAIDTAB *caidtab)
 
 	const char *comma = "";
 
-	for(i = 0; i < caidtab->ctnum; i++)
+	for (i = 0; i < caidtab->ctnum; i++)
 	{
 		CAIDTAB_DATA *d = &caidtab->ctdata[i];
 		if (d->caid < 0x0100)
@@ -45,7 +58,8 @@ char *mk_t_caidtab(CAIDTAB *caidtab)
  */
 char *mk_t_tuntab(TUNTAB *ttab)
 {
-	if (!ttab || !ttab->ttnum) return "";
+	if (!ttab || !ttab->ttnum)
+		return "";
 
 	// Each entry max length is cs_strlen("aaaa.bbbb:cccc,") == 15
 	int32_t i, maxlen = 16 * ttab->ttnum, pos = 0;
@@ -56,7 +70,7 @@ char *mk_t_tuntab(TUNTAB *ttab)
 
 	const char *comma = "";
 
-	for(i = 0; i < ttab->ttnum; i++)
+	for (i = 0; i < ttab->ttnum; i++)
 	{
 		TUNTAB_DATA *d = &ttab->ttdata[i];
 		pos += snprintf(ret + pos, maxlen - pos, "%s%04X", comma, d->bt_caidfrom);
@@ -118,13 +132,14 @@ char *mk_t_tuntab(TUNTAB *ttab)
  */
 char *mk_t_ftab(FTAB *ftab)
 {
-	if (!ftab || !ftab->nfilts) return "";
+	if (!ftab || !ftab->nfilts)
+		return "";
 
 	// Worst case scenario where each entry have different
 	// caid, ident and only one length in it is cs_strlen("1234:123456,") == 12
 	int32_t i, j, maxlen = 13 * ftab->nfilts, pos = 0;
 
-	for(i = 0; i < ftab->nfilts; i++)
+	for (i = 0; i < ftab->nfilts; i++)
 	{
 		maxlen += ftab->filts[i].nprids * 7; /* cs_strlen("123456,") == 7 */
 	}
@@ -135,7 +150,7 @@ char *mk_t_ftab(FTAB *ftab)
 
 	const char *semicolon = "", *comma = "";
 
-	for(i = 0; i < ftab->nfilts; i++)
+	for (i = 0; i < ftab->nfilts; i++)
 	{
 		FILTER *cur = &ftab->filts[i];
 		pos += snprintf(ret + pos, maxlen - pos, "%s%04X:", semicolon, cur->caid);
@@ -160,33 +175,36 @@ char *mk_t_camd35tcp_port(void)
 	int32_t i, j, pos = 0, needed = 1;
 
 	/* Precheck to determine how long the resulting string will maximally be (might be a little bit smaller but that shouldn't hurt) */
-	for(i = 0; i < cfg.c35_tcp_ptab.nports; ++i)
+	for (i = 0; i < cfg.c35_tcp_ptab.nports; ++i)
 	{
 		/* Port is maximally 5 chars long, plus comma, plus the @caid, plus the :provid plus the ";" between ports */
 		needed += 18;
-		if(cfg.c35_tcp_ptab.ports[i].ncd && cfg.c35_tcp_ptab.ports[i].ncd->ncd_ftab.filts[0].nprids > 0)
+		if (cfg.c35_tcp_ptab.ports[i].ncd && cfg.c35_tcp_ptab.ports[i].ncd->ncd_ftab.filts[0].nprids > 0)
 		{
 			needed += cfg.c35_tcp_ptab.ports[i].ncd->ncd_ftab.filts[0].nprids * 7;
 		}
 	}
 
 	char *value;
-	if(needed == 1 || !cs_malloc(&value, needed)) { return ""; }
+	if (needed == 1 || !cs_malloc(&value, needed))
+	{
+		return "";
+	}
 	char *saveptr = value;
 	char *dot1 = "", *dot2;
 
-	for(i = 0; i < cfg.c35_tcp_ptab.nports; ++i)
+	for (i = 0; i < cfg.c35_tcp_ptab.nports; ++i)
 	{
-		if(cfg.c35_tcp_ptab.ports[i].ncd && cfg.c35_tcp_ptab.ports[i].ncd->ncd_ftab.filts[0].caid)
+		if (cfg.c35_tcp_ptab.ports[i].ncd && cfg.c35_tcp_ptab.ports[i].ncd->ncd_ftab.filts[0].caid)
 		{
 			pos += snprintf(value + pos, needed - (value - saveptr), "%s%d@%04X", dot1,
 							cfg.c35_tcp_ptab.ports[i].s_port,
 							cfg.c35_tcp_ptab.ports[i].ncd->ncd_ftab.filts[0].caid);
 
-			if(cfg.c35_tcp_ptab.ports[i].ncd->ncd_ftab.filts[0].nprids > 0)
+			if (cfg.c35_tcp_ptab.ports[i].ncd->ncd_ftab.filts[0].nprids > 0)
 			{
 				dot2 = ":";
-				for(j = 0; j < cfg.c35_tcp_ptab.ports[i].ncd->ncd_ftab.filts[0].nprids; ++j)
+				for (j = 0; j < cfg.c35_tcp_ptab.ports[i].ncd->ncd_ftab.filts[0].nprids; ++j)
 				{
 					pos += snprintf(value + pos, needed - (value - saveptr), "%s%06X",
 									dot2, cfg.c35_tcp_ptab.ports[i].ncd->ncd_ftab.filts[0].prids[j]);
@@ -217,12 +235,18 @@ char *mk_t_cccam_port(void)
 	int32_t i, pos = 0, needed = CS_MAXPORTS * 6 + 8;
 
 	char *value;
-	if(!cs_malloc(&value, needed)) { return ""; }
+	if (!cs_malloc(&value, needed))
+	{
+		return "";
+	}
 	char *dot = "";
 
-	for(i = 0; i < CS_MAXPORTS; i++)
+	for (i = 0; i < CS_MAXPORTS; i++)
 	{
-		if(!cfg.cc_port[i]) { break; }
+		if (!cfg.cc_port[i])
+		{
+			break;
+		}
 
 		pos += snprintf(value + pos, needed - pos, "%s%d", dot, cfg.cc_port[i]);
 		dot = ",";
@@ -240,12 +264,18 @@ char *mk_t_gbox_port(void)
 	int32_t i, pos = 0, needed = CS_MAXPORTS * 6 + 8;
 
 	char *value;
-	if(!cs_malloc(&value, needed)) { return ""; }
+	if (!cs_malloc(&value, needed))
+	{
+		return "";
+	}
 	char *dot = "";
 
-	for(i = 0; i < CS_MAXPORTS; i++)
+	for (i = 0; i < CS_MAXPORTS; i++)
 	{
-		if(!cfg.gbox_port[i]) { break; }
+		if (!cfg.gbox_port[i])
+		{
+			break;
+		}
 
 		pos += snprintf(value + pos, needed - pos, "%s%d", dot, cfg.gbox_port[i]);
 		dot = ",";
@@ -261,12 +291,18 @@ char *mk_t_gbox_proxy_card(void)
 	int32_t i, pos = 0, needed = GBOX_MAX_PROXY_CARDS * 9 + 8;
 
 	char *value;
-	if(!cs_malloc(&value, needed)) { return ""; }
+	if (!cs_malloc(&value, needed))
+	{
+		return "";
+	}
 	char *dot = "";
 
-	for(i = 0; i < GBOX_MAX_PROXY_CARDS; i++)
+	for (i = 0; i < GBOX_MAX_PROXY_CARDS; i++)
 	{
-		if(!cfg.gbox_proxy_card[i]) { break; }
+		if (!cfg.gbox_proxy_card[i])
+		{
+			break;
+		}
 
 		pos += snprintf(value + pos, needed - pos, "%s%08lX", dot, cfg.gbox_proxy_card[i]);
 		dot = ",";
@@ -282,12 +318,18 @@ char *mk_t_gbox_ignored_peer(void)
 	int32_t i, pos = 0, needed = GBOX_MAX_IGNORED_PEERS * 5 + 8;
 
 	char *value;
-	if(!cs_malloc(&value, needed)) { return ""; }
+	if (!cs_malloc(&value, needed))
+	{
+		return "";
+	}
 	char *dot = "";
 
-	for(i = 0; i < GBOX_MAX_IGNORED_PEERS; i++)
+	for (i = 0; i < GBOX_MAX_IGNORED_PEERS; i++)
 	{
-		if(!cfg.gbox_ignored_peer[i]) { break; }
+		if (!cfg.gbox_ignored_peer[i])
+		{
+			break;
+		}
 
 		pos += snprintf(value + pos, needed - pos, "%s%04hX", dot, cfg.gbox_ignored_peer[i]);
 		dot = ",";
@@ -303,12 +345,18 @@ char *mk_t_accept_remm_peer(void)
 	int32_t i, pos = 0, needed = GBOX_MAX_REMM_PEERS * 5 + 8;
 
 	char *value;
-	if(!cs_malloc(&value, needed)) { return ""; }
+	if (!cs_malloc(&value, needed))
+	{
+		return "";
+	}
 	char *dot = "";
 
-	for(i = 0; i < GBOX_MAX_REMM_PEERS; i++)
+	for (i = 0; i < GBOX_MAX_REMM_PEERS; i++)
 	{
-		if(!cfg.accept_remm_peer[i]) { break; }
+		if (!cfg.accept_remm_peer[i])
+		{
+			break;
+		}
 
 		pos += snprintf(value + pos, needed - pos, "%s%04hX", dot, cfg.accept_remm_peer[i]);
 		dot = ",";
@@ -324,12 +372,18 @@ char *mk_t_gbox_block_ecm(void)
 	int32_t i, pos = 0, needed = GBOX_MAX_BLOCKED_ECM * 5 + 8;
 
 	char *value;
-	if(!cs_malloc(&value, needed)) { return ""; }
+	if (!cs_malloc(&value, needed))
+	{
+		return "";
+	}
 	char *dot = "";
 
-	for(i = 0; i < GBOX_MAX_BLOCKED_ECM; i++)
+	for (i = 0; i < GBOX_MAX_BLOCKED_ECM; i++)
 	{
-		if(!cfg.gbox_block_ecm[i]) { break; }
+		if (!cfg.gbox_block_ecm[i])
+		{
+			break;
+		}
 
 		pos += snprintf(value + pos, needed - pos, "%s%04hX", dot, cfg.gbox_block_ecm[i]);
 		dot = ",";
@@ -344,12 +398,18 @@ char *mk_t_gbox_dest_peers(void)
 	int32_t i, pos = 0, needed = GBOX_MAX_DEST_PEERS * 5 + 8;
 
 	char *value;
-	if(!cs_malloc(&value, needed)) { return ""; }
+	if (!cs_malloc(&value, needed))
+	{
+		return "";
+	}
 	char *dot = "";
 
-	for(i = 0; i < GBOX_MAX_DEST_PEERS; i++)
+	for (i = 0; i < GBOX_MAX_DEST_PEERS; i++)
 	{
-		if(!cfg.gbox_dest_peers[i]) { break; }
+		if (!cfg.gbox_dest_peers[i])
+		{
+			break;
+		}
 		pos += snprintf(value + pos, needed - pos, "%s%04hX", dot, cfg.gbox_dest_peers[i]);
 		dot = ",";
 	}
@@ -368,12 +428,18 @@ char *mk_t_aeskeys(struct s_reader *rdr)
 	uint32_t prevIdent = 0;
 
 	/* Precheck for the approximate size that we will need; it's a bit overestimated but we correct that at the end of the function */
-	while(current)
+	while (current)
 	{
 		/* The caid, ident, "@" and the trailing ";" need to be output when they are changing */
-		if(prevCaid != current->caid || prevIdent != current->ident) { needed += 12 + (current->keyid * 2); }
+		if (prevCaid != current->caid || prevIdent != current->ident)
+		{
+			needed += 12 + (current->keyid * 2);
+		}
 		/* "0" keys are not saved so we need to check for gaps */
-		else if(prevKeyid != current->keyid + 1) { needed += (current->keyid - prevKeyid - 1) * 2; }
+		else if (prevKeyid != current->keyid + 1)
+		{
+			needed += (current->keyid - prevKeyid - 1) * 2;
+		}
 		/* The 32 byte key plus either the (heading) ":" or "," */
 		needed += 33;
 		prevCaid = current->caid;
@@ -389,15 +455,18 @@ char *mk_t_aeskeys(struct s_reader *rdr)
 	prevKeyid = 0;
 	char tmp[needed];
 	char dot;
-	if(needed == 1) { tmp[0] = '\0'; }
+	if (needed == 1)
+	{
+		tmp[0] = '\0';
+	}
 	char tmpkey[33];
 
-	while(current)
+	while (current)
 	{
 		/* A change in the ident or caid means that we need to output caid and ident */
-		if(prevCaid != current->caid || prevIdent != current->ident)
+		if (prevCaid != current->caid || prevIdent != current->ident)
 		{
-			if(pos > 0)
+			if (pos > 0)
 			{
 				tmp[pos] = ';';
 				++pos;
@@ -406,10 +475,13 @@ char *mk_t_aeskeys(struct s_reader *rdr)
 			prevKeyid = -1;
 			dot = ':';
 		}
-		else { dot = ','; }
+		else
+		{
+			dot = ',';
+		}
 
 		/* "0" keys are not saved so we need to check for gaps and output them! */
-		for(i = prevKeyid + 1; i < current->keyid; ++i)
+		for (i = prevKeyid + 1; i < current->keyid; ++i)
 		{
 			pos += snprintf(tmp + pos, sizeof(tmp) - pos, "%c0", dot);
 			dot = ',';
@@ -418,13 +490,13 @@ char *mk_t_aeskeys(struct s_reader *rdr)
 		tmp[pos] = dot;
 		++pos;
 
-		for(i = 0; i < 16; ++i)
+		for (i = 0; i < 16; ++i)
 		{
 			snprintf(tmpkey + (i * 2), sizeof(tmpkey) - (i * 2), "%02X", current->plainkey[i]);
 		}
 
 		/* A key consisting of only FFs has a special meaning (just return what the card outputted) and can be specified more compact */
-		if(strcmp(tmpkey, "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF") == 0)
+		if (strcmp(tmpkey, "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF") == 0)
 		{
 			pos += snprintf(tmp + pos, sizeof(tmp) - pos, "FF");
 		}
@@ -441,7 +513,10 @@ char *mk_t_aeskeys(struct s_reader *rdr)
 
 	/* copy to result array of correct size */
 	char *value;
-	if(pos == 0 || !cs_malloc(&value, pos + 1)) { return ""; }
+	if (pos == 0 || !cs_malloc(&value, pos + 1))
+	{
+		return "";
+	}
 	memcpy(value, tmp, pos + 1);
 	return (value);
 }
@@ -456,35 +531,41 @@ char *mk_t_newcamd_port(void)
 	int32_t i, j, k, pos = 0, needed = 1;
 
 	/* Precheck to determine how long the resulting string will maximally be (might be a little bit smaller but that shouldn't hurt) */
-	for(i = 0; i < cfg.ncd_ptab.nports; ++i)
+	for (i = 0; i < cfg.ncd_ptab.nports; ++i)
 	{
 		/* Port is maximally 5 chars long, plus the @caid, plus the ";" between ports */
 		needed += 11;
-		if(cfg.ncd_ptab.ports[i].ncd)
+		if (cfg.ncd_ptab.ports[i].ncd)
 		{
-			if(cfg.ncd_ptab.ports[i].ncd->ncd_key_is_set) { needed += 30; }
+			if (cfg.ncd_ptab.ports[i].ncd->ncd_key_is_set)
+			{
+				needed += 30;
+			}
 
-			if(cfg.ncd_ptab.ports[i].ncd->ncd_ftab.filts[0].nprids > 0)
+			if (cfg.ncd_ptab.ports[i].ncd->ncd_ftab.filts[0].nprids > 0)
 			{
 				needed += cfg.ncd_ptab.ports[i].ncd->ncd_ftab.filts[0].nprids * 7;
 			}
 		}
 	}
 	char *value;
-	if(needed == 1 || !cs_malloc(&value, needed)) { return ""; }
+	if (needed == 1 || !cs_malloc(&value, needed))
+	{
+		return "";
+	}
 	char *dot1 = "", *dot2;
 
-	for(i = 0; i < cfg.ncd_ptab.nports; ++i)
+	for (i = 0; i < cfg.ncd_ptab.nports; ++i)
 	{
-		pos += snprintf(value + pos, needed - pos,  "%s%d", dot1, cfg.ncd_ptab.ports[i].s_port);
+		pos += snprintf(value + pos, needed - pos, "%s%d", dot1, cfg.ncd_ptab.ports[i].s_port);
 
 		// separate DES Key for this port
-		if(cfg.ncd_ptab.ports[i].ncd)
+		if (cfg.ncd_ptab.ports[i].ncd)
 		{
-			if(cfg.ncd_ptab.ports[i].ncd->ncd_key_is_set)
+			if (cfg.ncd_ptab.ports[i].ncd->ncd_key_is_set)
 			{
 				pos += snprintf(value + pos, needed - pos, "{");
-				for(k = 0; k < (int32_t)sizeof(cfg.ncd_ptab.ports[i].ncd->ncd_key); k++)
+				for (k = 0; k < (int32_t)sizeof(cfg.ncd_ptab.ports[i].ncd->ncd_key); k++)
 				{
 					pos += snprintf(value + pos, needed - pos, "%02X", cfg.ncd_ptab.ports[i].ncd->ncd_key[k]);
 				}
@@ -493,10 +574,10 @@ char *mk_t_newcamd_port(void)
 
 			pos += snprintf(value + pos, needed - pos, "@%04X", cfg.ncd_ptab.ports[i].ncd->ncd_ftab.filts[0].caid);
 
-			if(cfg.ncd_ptab.ports[i].ncd->ncd_ftab.filts[0].nprids > 0)
+			if (cfg.ncd_ptab.ports[i].ncd->ncd_ftab.filts[0].nprids > 0)
 			{
 				dot2 = ":";
-				for(j = 0; j < cfg.ncd_ptab.ports[i].ncd->ncd_ftab.filts[0].nprids; ++j)
+				for (j = 0; j < cfg.ncd_ptab.ports[i].ncd->ncd_ftab.filts[0].nprids; ++j)
 				{
 					pos += snprintf(value + pos, needed - pos, "%s%06X", dot2, (int)cfg.ncd_ptab.ports[i].ncd->ncd_ftab.filts[0].prids[j]);
 					dot2 = ",";
@@ -520,12 +601,15 @@ char *mk_t_aureader(struct s_auth *account)
 	char *dot = "";
 
 	char *value;
-	if(ll_count(account->aureader_list) == 0 || !cs_malloc(&value, 256)) { return ""; }
+	if (ll_count(account->aureader_list) == 0 || !cs_malloc(&value, 256))
+	{
+		return "";
+	}
 	value[0] = '\0';
 
 	struct s_reader *rdr;
 	LL_ITER itr = ll_iter_create(account->aureader_list);
-	while((rdr = ll_iter_next(&itr)))
+	while ((rdr = ll_iter_next(&itr)))
 	{
 		pos += snprintf(value + pos, 256 - pos, "%s%s", dot, rdr->label);
 		dot = ",";
@@ -541,27 +625,37 @@ char *mk_t_nano(uint16_t nano)
 {
 	int32_t i, pos = 0, needed = 0;
 
-	for(i = 0; i < 16; i++)
+	for (i = 0; i < 16; i++)
 	{
-		if((1 << i) & nano)
-			{ needed++; }
+		if ((1 << i) & nano)
+		{
+			needed++;
+		}
 	}
 
 	char *value;
-	if(nano == 0xFFFF)
+	if (nano == 0xFFFF)
 	{
-		if(!cs_malloc(&value, 4)) { return ""; }
+		if (!cs_malloc(&value, 4))
+		{
+			return "";
+		}
 		snprintf(value, 4, "all");
 	}
 	else
 	{
-		if(needed == 0 || !cs_malloc(&value, needed * 3 + 1)) { return ""; }
+		if (needed == 0 || !cs_malloc(&value, needed * 3 + 1))
+		{
+			return "";
+		}
 
 		value[0] = '\0';
-		for(i = 0; i < 16; i++)
+		for (i = 0; i < 16; i++)
 		{
-			if((1 << i) & nano)
-				{ pos += snprintf(value + pos, (needed * 3) + 1 - pos, "%s%02x", pos ? "," : "", (i + 0x80)); }
+			if ((1 << i) & nano)
+			{
+				pos += snprintf(value + pos, (needed * 3) + 1 - pos, "%s%02x", pos ? "," : "", (i + 0x80));
+			}
 		}
 	}
 	return value;
@@ -622,24 +716,36 @@ char *mk_t_logfile(void)
 	int32_t pos = 0, needed = 1;
 	char *value, *dot = "";
 
-	if(cfg.logtostdout == 1) { needed += 7; }
-	if(cfg.logtosyslog == 1) { needed += 7; }
-	if(cfg.logfile) { needed += cs_strlen(cfg.logfile); }
-	if(needed == 1 || !cs_malloc(&value, needed)) { return ""; }
+	if (cfg.logtostdout == 1)
+	{
+		needed += 7;
+	}
+	if (cfg.logtosyslog == 1)
+	{
+		needed += 7;
+	}
+	if (cfg.logfile)
+	{
+		needed += cs_strlen(cfg.logfile);
+	}
+	if (needed == 1 || !cs_malloc(&value, needed))
+	{
+		return "";
+	}
 
-	if(cfg.logtostdout == 1)
+	if (cfg.logtostdout == 1)
 	{
 		pos += snprintf(value + pos, needed - pos, "stdout");
 		dot = ";";
 	}
 
-	if(cfg.logtosyslog == 1)
+	if (cfg.logtosyslog == 1)
 	{
 		pos += snprintf(value + pos, needed - pos, "%ssyslog", dot);
 		dot = ";";
 	}
 
-	if(cfg.logfile)
+	if (cfg.logfile)
 	{
 		snprintf(value + pos, needed - pos, "%s%s", dot, cfg.logfile);
 	}
@@ -651,7 +757,8 @@ char *mk_t_logfile(void)
  */
 char *mk_t_ecm_whitelist(struct s_ecm_whitelist *ecm_whitelist)
 {
-	if (!ecm_whitelist || !ecm_whitelist->ewnum) return "";
+	if (!ecm_whitelist || !ecm_whitelist->ewnum)
+		return "";
 
 	// Worst case scenario where each entry have different
 	// caid, ident and only one length in it is cs_strlen("1234@123456:01;") == 15
@@ -663,18 +770,18 @@ char *mk_t_ecm_whitelist(struct s_ecm_whitelist *ecm_whitelist)
 	const char *semicolon = "", *comma = "";
 	ECM_WHITELIST_DATA *last = NULL;
 
-	for(i = 0; i < ecm_whitelist->ewnum; i++)
+	for (i = 0; i < ecm_whitelist->ewnum; i++)
 	{
 		ECM_WHITELIST_DATA *cur = &ecm_whitelist->ewdata[i];
 		bool change = !last || last->caid != cur->caid || last->ident != cur->ident;
 
-		if(change)
+		if (change)
 		{
-			if(cur->caid && cur->ident)
+			if (cur->caid && cur->ident)
 				pos += snprintf(ret + pos, maxlen - pos, "%s%04X@%06X:", semicolon, cur->caid, cur->ident);
-			else if(cur->caid)
+			else if (cur->caid)
 				pos += snprintf(ret + pos, maxlen - pos, "%s%04X:", semicolon, cur->caid);
-			else if(cur->ident)
+			else if (cur->ident)
 				pos += snprintf(ret + pos, maxlen - pos, "%s@%06X:", semicolon, cur->ident);
 			else
 				pos += snprintf(ret + pos, maxlen - pos, "%s", semicolon);
@@ -694,7 +801,8 @@ char *mk_t_ecm_whitelist(struct s_ecm_whitelist *ecm_whitelist)
  */
 char *mk_t_ecm_hdr_whitelist(struct s_ecm_hdr_whitelist *ecm_hdr_whitelist)
 {
-	if(!ecm_hdr_whitelist || !ecm_hdr_whitelist->ehnum) return "";
+	if (!ecm_hdr_whitelist || !ecm_hdr_whitelist->ehnum)
+		return "";
 
 	// Worst case scenario where each entry have different
 	// caid, provid and only one header in it is cs_strlen("1234@123456:0102030405060708091011121314151617181920;") == 52 ((sizeof(header) / 2) + 12)
@@ -706,7 +814,7 @@ char *mk_t_ecm_hdr_whitelist(struct s_ecm_hdr_whitelist *ecm_hdr_whitelist)
 	const char *semicolon = "", *comma = "";
 	ECM_HDR_WHITELIST_DATA *last = NULL;
 
-	for(i = 0; i < ecm_hdr_whitelist->ehnum; i++)
+	for (i = 0; i < ecm_hdr_whitelist->ehnum; i++)
 	{
 		ECM_HDR_WHITELIST_DATA *cur = &ecm_hdr_whitelist->ehdata[i];
 		bool change = !last || last->caid != cur->caid || last->provid != cur->provid;
@@ -725,7 +833,7 @@ char *mk_t_ecm_hdr_whitelist(struct s_ecm_hdr_whitelist *ecm_hdr_whitelist)
 			comma = "";
 		}
 		pos += snprintf(ret + pos, maxlen - pos, "%s", comma);
-		for(r = 0; r < cur->len / 2; r++)
+		for (r = 0; r < cur->len / 2; r++)
 			pos += snprintf(ret + pos, maxlen - pos, "%02X", cur->header[r]);
 		comma = ",";
 		last = &ecm_hdr_whitelist->ehdata[i];
@@ -752,7 +860,10 @@ char *mk_t_iprange(struct s_ip *range)
 		dot = ",";
 	}
 
-	if(pos == 0 || !cs_malloc(&value, pos + 1)) { return ""; }
+	if (pos == 0 || !cs_malloc(&value, pos + 1))
+	{
+		return "";
+	}
 
 	memcpy(value, tmp, pos + 1);
 	return value;
@@ -765,18 +876,24 @@ char *mk_t_cltab(CLASSTAB *clstab)
 {
 	char *value, *dot = "";
 	int32_t i, needed = 1, pos = 0;
-	for(i = 0; i < clstab->an; ++i) { needed += 3; }
-	for(i = 0; i < clstab->bn; ++i) { needed += 4; }
+	for (i = 0; i < clstab->an; ++i)
+	{
+		needed += 3;
+	}
+	for (i = 0; i < clstab->bn; ++i)
+	{
+		needed += 4;
+	}
 
 	char tmp[needed];
 
-	for(i = 0; i < clstab->an; ++i)
+	for (i = 0; i < clstab->an; ++i)
 	{
 		pos += snprintf(tmp + pos, needed - pos, "%s%02x", dot, (int32_t)clstab->aclass[i]);
 		dot = ",";
 	}
 
-	for(i = 0; i < clstab->bn; ++i)
+	for (i = 0; i < clstab->bn; ++i)
 	{
 		pos += snprintf(tmp + pos, needed - pos, "%s!%02x", dot, (int32_t)clstab->bclass[i]);
 		dot = ",";
@@ -793,7 +910,8 @@ char *mk_t_cltab(CLASSTAB *clstab)
  */
 char *mk_t_caidvaluetab(CAIDVALUETAB *caidvaluetab)
 {
-	if (!caidvaluetab || !caidvaluetab->cvnum) return "";
+	if (!caidvaluetab || !caidvaluetab->cvnum)
+		return "";
 
 	// Max entry length is cs_strlen("1234@65535,") == 11
 	int32_t i, maxlen = 12 * caidvaluetab->cvnum, pos = 0;
@@ -802,7 +920,7 @@ char *mk_t_caidvaluetab(CAIDVALUETAB *caidvaluetab)
 		return "";
 	const char *comma = "";
 
-	for(i = 0; i < caidvaluetab->cvnum; i++)
+	for (i = 0; i < caidvaluetab->cvnum; i++)
 	{
 		CAIDVALUETAB_DATA *d = &caidvaluetab->cvdata[i];
 		if (d->caid < 0x0100)
@@ -817,30 +935,38 @@ char *mk_t_caidvaluetab(CAIDVALUETAB *caidvaluetab)
 
 char *mk_t_cacheex_valuetab(CECSPVALUETAB *tab)
 {
-	if (!tab || !tab->cevnum) return "";
+	if (!tab || !tab->cevnum)
+		return "";
 
 	int32_t i, size = 2 + tab->cevnum * (4 + 1 + 4 + 1 + 6 + 1 + 4 + 1 + 5 + 1 + 5 + 1); // caid&mask@provid$servid:awtime:dwtime","
 
 	char *buf;
-	if(!cs_malloc(&buf, size))
-		{ return ""; }
+	if (!cs_malloc(&buf, size))
+	{
+		return "";
+	}
 
 	char *ptr = buf;
 
-	for(i = 0; i < tab->cevnum; i++)
+	for (i = 0; i < tab->cevnum; i++)
 	{
 		CECSPVALUETAB_DATA *d = &tab->cevdata[i];
 
-		if(i) { ptr += snprintf(ptr, size - (ptr - buf), ","); }
-
-		if(d->caid >= 0)
+		if (i)
 		{
-			if(d->caid == 0)
+			ptr += snprintf(ptr, size - (ptr - buf), ",");
+		}
+
+		if (d->caid >= 0)
+		{
+			if (d->caid == 0)
 			{
-				if(d->awtime > 0)
-					{ ptr += snprintf(ptr, size - (ptr - buf), "%d", d->caid); }
+				if (d->awtime > 0)
+				{
+					ptr += snprintf(ptr, size - (ptr - buf), "%d", d->caid);
+				}
 			}
-			else if(d->caid < 256) // Do not format 0D as 000D, its a shortcut for 0Dxx:
+			else if (d->caid < 256) // Do not format 0D as 000D, its a shortcut for 0Dxx:
 			{
 				ptr += snprintf(ptr, size - (ptr - buf), "%02X", d->caid);
 			}
@@ -850,24 +976,34 @@ char *mk_t_cacheex_valuetab(CECSPVALUETAB *tab)
 			}
 		}
 
-		if(d->cmask >= 0)
-			{ ptr += snprintf(ptr, size - (ptr - buf), "&%04X", d->cmask); }
-
-		if(d->prid >= 0)
-			{ ptr += snprintf(ptr, size - (ptr - buf), "@%06X", d->prid); }
-
-		if(d->srvid >= 0)
-			{ ptr += snprintf(ptr, size - (ptr - buf), "$%04X", d->srvid); }
-
-		if(d->awtime > 0)
-			{ ptr += snprintf(ptr, size - (ptr - buf), ":%d", d->awtime); }
-
-		if(!(d->dwtime > 0))
-			{ ptr += snprintf(ptr, size - (ptr - buf), ":0"); }
-
-		if(d->dwtime > 0)
+		if (d->cmask >= 0)
 		{
-			if((d->caid <= 0) && (d->prid == -1) && (d->srvid == -1) && (d->srvid == -1) && (d->awtime <= 0))
+			ptr += snprintf(ptr, size - (ptr - buf), "&%04X", d->cmask);
+		}
+
+		if (d->prid >= 0)
+		{
+			ptr += snprintf(ptr, size - (ptr - buf), "@%06X", d->prid);
+		}
+
+		if (d->srvid >= 0)
+		{
+			ptr += snprintf(ptr, size - (ptr - buf), "$%04X", d->srvid);
+		}
+
+		if (d->awtime > 0)
+		{
+			ptr += snprintf(ptr, size - (ptr - buf), ":%d", d->awtime);
+		}
+
+		if (!(d->dwtime > 0))
+		{
+			ptr += snprintf(ptr, size - (ptr - buf), ":0");
+		}
+
+		if (d->dwtime > 0)
+		{
+			if ((d->caid <= 0) && (d->prid == -1) && (d->srvid == -1) && (d->srvid == -1) && (d->awtime <= 0))
 			{
 				ptr += snprintf(ptr, size - (ptr - buf), "%d", d->dwtime);
 			}
@@ -881,30 +1017,37 @@ char *mk_t_cacheex_valuetab(CECSPVALUETAB *tab)
 	return buf;
 }
 
-
 char *mk_t_cacheex_cwcheck_valuetab(CWCHECKTAB *tab)
 {
-	if(!tab || !tab->cwchecknum) { return ""; }
+	if (!tab || !tab->cwchecknum)
+	{
+		return "";
+	}
 
 	int32_t i, size = 2 + tab->cwchecknum * (4 + 1 + 4 + 1 + 6 + 1 + 4 + 1 + 5 + 1 + 5 + 1); // caid[&mask][@provid][$servid]:mode:counter","
 	char *buf;
-	if(!cs_malloc(&buf, size))
-		{ return ""; }
+	if (!cs_malloc(&buf, size))
+	{
+		return "";
+	}
 	char *ptr = buf;
 
-	for(i = 0; i < tab->cwchecknum; i++)
+	for (i = 0; i < tab->cwchecknum; i++)
 	{
 		CWCHECKTAB_DATA *d = &tab->cwcheckdata[i];
 
-		if(i) { ptr += snprintf(ptr, size - (ptr - buf), ","); }
-
-		if(d->caid >= 0)
+		if (i)
 		{
-			if(d->caid == 0)
+			ptr += snprintf(ptr, size - (ptr - buf), ",");
+		}
+
+		if (d->caid >= 0)
+		{
+			if (d->caid == 0)
 			{
 				ptr += snprintf(ptr, size - (ptr - buf), "%d", d->caid);
 			}
-			else if(d->caid < 256) // Do not format 0D as 000D, its a shortcut for 0Dxx:
+			else if (d->caid < 256) // Do not format 0D as 000D, its a shortcut for 0Dxx:
 			{
 				ptr += snprintf(ptr, size - (ptr - buf), "%02X", d->caid);
 			}
@@ -914,20 +1057,30 @@ char *mk_t_cacheex_cwcheck_valuetab(CWCHECKTAB *tab)
 			}
 		}
 
-		if(d->cmask >= 0)
-			{ ptr += snprintf(ptr, size - (ptr - buf), "&%04X", d->cmask); }
+		if (d->cmask >= 0)
+		{
+			ptr += snprintf(ptr, size - (ptr - buf), "&%04X", d->cmask);
+		}
 
-		if(d->prid >= 0)
-			{ ptr += snprintf(ptr, size - (ptr - buf), "@%06X", d->prid); }
+		if (d->prid >= 0)
+		{
+			ptr += snprintf(ptr, size - (ptr - buf), "@%06X", d->prid);
+		}
 
-		if(d->srvid >= 0)
-			{ ptr += snprintf(ptr, size - (ptr - buf), "$%04X", d->srvid); }
+		if (d->srvid >= 0)
+		{
+			ptr += snprintf(ptr, size - (ptr - buf), "$%04X", d->srvid);
+		}
 
-		if(d->mode >= 0)
-			{ ptr += snprintf(ptr, size - (ptr - buf), ":%d", d->mode); }
+		if (d->mode >= 0)
+		{
+			ptr += snprintf(ptr, size - (ptr - buf), ":%d", d->mode);
+		}
 
-		if(d->counter > 0)
-			{ ptr += snprintf(ptr, size - (ptr - buf), ":%d", d->counter); }
+		if (d->counter > 0)
+		{
+			ptr += snprintf(ptr, size - (ptr - buf), ":%d", d->counter);
+		}
 	}
 	*ptr = 0;
 	return buf;
@@ -935,23 +1088,29 @@ char *mk_t_cacheex_cwcheck_valuetab(CWCHECKTAB *tab)
 
 char *mk_t_cacheex_hitvaluetab(CECSPVALUETAB *tab)
 {
-	if (!tab || !tab->cevnum) return "";
+	if (!tab || !tab->cevnum)
+		return "";
 
 	int32_t i, size = 2 + tab->cevnum * (4 + 1 + 4 + 1 + 6 + 1 + 4 + 1); // caid&mask@provid$servid","
 	char *buf;
-	if(!cs_malloc(&buf, size))
-		{ return ""; }
+	if (!cs_malloc(&buf, size))
+	{
+		return "";
+	}
 	char *ptr = buf;
 
-	for(i = 0; i < tab->cevnum; i++)
+	for (i = 0; i < tab->cevnum; i++)
 	{
 		CECSPVALUETAB_DATA *d = &tab->cevdata[i];
 
-		if(i) { ptr += snprintf(ptr, size - (ptr - buf), ","); }
-
-		if(d->caid > 0)
+		if (i)
 		{
-			if(d->caid < 256) // Do not format 0D as 000D, its a shortcut for 0Dxx:
+			ptr += snprintf(ptr, size - (ptr - buf), ",");
+		}
+
+		if (d->caid > 0)
+		{
+			if (d->caid < 256) // Do not format 0D as 000D, its a shortcut for 0Dxx:
 			{
 				ptr += snprintf(ptr, size - (ptr - buf), "%02X", d->caid);
 			}
@@ -960,14 +1119,20 @@ char *mk_t_cacheex_hitvaluetab(CECSPVALUETAB *tab)
 				ptr += snprintf(ptr, size - (ptr - buf), "%04X", d->caid);
 			}
 
-			if(d->cmask >= 0)
-				{ ptr += snprintf(ptr, size - (ptr - buf), "&%04X", d->cmask); }
+			if (d->cmask >= 0)
+			{
+				ptr += snprintf(ptr, size - (ptr - buf), "&%04X", d->cmask);
+			}
 
-			if(d->prid >= 0)
-				{ ptr += snprintf(ptr, size - (ptr - buf), "@%06X", d->prid); }
+			if (d->prid >= 0)
+			{
+				ptr += snprintf(ptr, size - (ptr - buf), "@%06X", d->prid);
+			}
 
-			if(d->srvid >= 0)
-				{ ptr += snprintf(ptr, size - (ptr - buf), "$%04X", d->srvid); }
+			if (d->srvid >= 0)
+			{
+				ptr += snprintf(ptr, size - (ptr - buf), "$%04X", d->srvid);
+			}
 		}
 	}
 	*ptr = 0;
@@ -983,33 +1148,47 @@ char *mk_t_emmbylen(struct s_reader *rdr)
 	int32_t num, needed = 0;
 	struct s_emmlen_range *blocklen;
 
-	if(!rdr->blockemmbylen)
-		{ return ""; }
+	if (!rdr->blockemmbylen)
+	{
+		return "";
+	}
 
 	LL_ITER it = ll_iter_create(rdr->blockemmbylen);
-	while((blocklen = ll_iter_next(&it)))
+	while ((blocklen = ll_iter_next(&it)))
 	{
 		needed += 5 + 1; // max digits of int16 + ","
-		if(blocklen->max == 0)
-			{ needed += 1 + 1; } // "-" + ","
-		else if(blocklen->min != blocklen->max)
-			{ needed += 1 + 5 + 1; } // "-" + max digits of int16 + ","
+		if (blocklen->max == 0)
+		{
+			needed += 1 + 1;
+		} // "-" + ","
+		else if (blocklen->min != blocklen->max)
+		{
+			needed += 1 + 5 + 1;
+		} // "-" + max digits of int16 + ","
 	}
 
 	// the trailing zero is already included: it's the first ","
-	if(!cs_malloc(&value, needed))
-		{ return ""; }
+	if (!cs_malloc(&value, needed))
+	{
+		return "";
+	}
 
 	pos = value;
 	ll_iter_reset(&it);
-	while((blocklen = ll_iter_next(&it)))
+	while ((blocklen = ll_iter_next(&it)))
 	{
-		if(blocklen->min == blocklen->max)
-			{ num = snprintf(pos, needed, "%s%d", dot, blocklen->min); }
-		else if(blocklen->max == 0)
-			{ num = snprintf(pos, needed, "%s%d-", dot, blocklen->min); }
+		if (blocklen->min == blocklen->max)
+		{
+			num = snprintf(pos, needed, "%s%d", dot, blocklen->min);
+		}
+		else if (blocklen->max == 0)
+		{
+			num = snprintf(pos, needed, "%s%d-", dot, blocklen->min);
+		}
 		else
-			{ num = snprintf(pos, needed, "%s%d-%d", dot, blocklen->min, blocklen->max); }
+		{
+			num = snprintf(pos, needed, "%s%d-%d", dot, blocklen->min, blocklen->max);
+		}
 
 		pos += num;
 		needed -= num;
@@ -1023,20 +1202,24 @@ char *mk_t_emmbylen(struct s_reader *rdr)
  */
 char *mk_t_allowedprotocols(struct s_auth *account)
 {
-	if(!account->allowedprotocols)
-		{ return ""; }
+	if (!account->allowedprotocols)
+	{
+		return "";
+	}
 
 	int16_t i, tmp = 1, pos = 0, needed = 255, tagcnt;
 	char *tag[] = {"camd33", "cs357x", "cs378x", "newcamd", "cccam", "gbox", "radegast", "dvbapi", "constcw", "serial"};
 	char *value, *dot = "";
 
-	if(!cs_malloc(&value, needed))
-		{ return ""; }
+	if (!cs_malloc(&value, needed))
+	{
+		return "";
+	}
 
 	tagcnt = sizeof(tag) / sizeof(char *);
-	for(i = 0; i < tagcnt; i++)
+	for (i = 0; i < tagcnt; i++)
 	{
-		if((account->allowedprotocols & tmp) == tmp)
+		if ((account->allowedprotocols & tmp) == tmp)
 		{
 			pos += snprintf(value + pos, needed, "%s%s", dot, tag[i]);
 			dot = ",";
@@ -1054,29 +1237,31 @@ char *mk_t_allowedprotocols(struct s_auth *account)
 char *mk_t_allowedtimeframe(struct s_auth *account)
 {
 	char *result;
-	if(!cs_malloc(&result, MAXALLOWEDTF))
-		{ return ""; }
+	if (!cs_malloc(&result, MAXALLOWEDTF))
+	{
+		return "";
+	}
 
-	if(account->allowedtimeframe_set)
+	if (account->allowedtimeframe_set)
 	{
 		char mytime[8];
 		uint8_t day;
 		uint8_t value_in_day = 0;
 		uint8_t intime = 0;
-		uint8_t minutes =0;
+		uint8_t minutes = 0;
 		uint8_t hours;
 		char septime[2] = {'\0'};
 		char sepday[2] = {'\0'};
 
-		for(day = 0; day < SIZE_SHORTDAY; day++)
+		for (day = 0; day < SIZE_SHORTDAY; day++)
 		{
-			for(hours = 0; hours < 24; hours++)
+			for (hours = 0; hours < 24; hours++)
 			{
-				for(minutes = 0; minutes < 60; minutes++)
+				for (minutes = 0; minutes < 60; minutes++)
 				{
-					if(CHECK_BIT(account->allowedtimeframe[day][hours][minutes / 30], (minutes % 30)))
+					if (CHECK_BIT(account->allowedtimeframe[day][hours][minutes / 30], (minutes % 30)))
 					{
-						if(value_in_day == 0)
+						if (value_in_day == 0)
 						{
 							cs_strncat(result, &sepday[0], MAXALLOWEDTF);
 							cs_strncat(result, (char *)shortDay[day], MAXALLOWEDTF);
@@ -1087,7 +1272,7 @@ char *mk_t_allowedtimeframe(struct s_auth *account)
 							septime[0] = '\0';
 						}
 
-						if(!intime)
+						if (!intime)
 						{
 							cs_strncat(result, &septime[0], MAXALLOWEDTF);
 							snprintf(mytime, sizeof(mytime), "%02d:%02d", hours, minutes);
@@ -1098,7 +1283,7 @@ char *mk_t_allowedtimeframe(struct s_auth *account)
 						}
 
 						// Special case 23H59 is enabled we close the day at 24H00
-						if(((hours * 60) + minutes) == 1439)
+						if (((hours * 60) + minutes) == 1439)
 						{
 							cs_strncat(result, "24:00", MAXALLOWEDTF);
 							intime = 0;
@@ -1106,7 +1291,7 @@ char *mk_t_allowedtimeframe(struct s_auth *account)
 							value_in_day = 0;
 						}
 					}
-					else if(intime)
+					else if (intime)
 					{
 						snprintf(mytime, sizeof(mytime), "%02d:%02d", hours, minutes);
 						cs_strncat(result, mytime, MAXALLOWEDTF);
@@ -1125,7 +1310,228 @@ char *mk_t_allowedtimeframe(struct s_auth *account)
 	return result;
 }
 
-/*
+#ifdef CS_CACHEEX_AIO
+static inline uint64_t cacheex_node_id(void *var)
+{
+	uint64_t *x = var;
+	return *x;
+}
+
+typedef struct autodetect_good_nodes {
+	node 				ht_agn_node;
+	uint64_t			count;
+	uint64_t 			node_id;
+	uint16_t            caid;
+} AGN;
+
+typedef struct cacheex_hashtable_nodelist
+{
+	uint16_t					caid;
+	uint64_t					nodeid;
+	uint8_t						autodetected;
+	uint64_t					count;
+	node						ht_node;
+} CX_HT_NL;
+
+void bl_list_append(void *arg, void *data)
+{
+	// Max entry length is  caid(4) + :(1) + uint_64(21) + :(1) + uint_64(21) + <li></li>(9) +  1 = 58
+	// 65 + <b></b>(7)
+	// 97 + span-style:red(32)
+	int32_t maxlen = 97 * tommy_hashlin_count(&ht_bl_cache);
+	CX_HT_NL *entry = data;
+	uint8_t whitelisted = 0;
+
+	tommy_node* hti = tommy_hashlin_bucket(&ht_wl_cache, tommy_hash_u32(0, &entry->nodeid, sizeof(entry->nodeid)));
+	while (hti)
+	{
+		CX_HT_NL *obj = hti->data;
+
+		if (obj->caid == entry->caid && obj->nodeid == entry->nodeid)
+		{
+			cs_log_dbg(D_CACHEEX, "ht_wl_cache -> %" PRIu64 "X whitelisted", entry->nodeid);
+			whitelisted = 1;
+			break;
+		}
+		hti = hti->next;
+	}
+
+	if (entry->autodetected)
+	{
+		if (whitelisted)
+		{
+			snprintf(arg + strlen(arg), maxlen - strlen(arg), "<li><span style='color:red;'>%04X:%" PRIu64 "X:%" PRIu64 "</span></li>", entry->caid, entry->nodeid, entry->count);
+		}
+		else
+		{
+			snprintf(arg + strlen(arg), maxlen - strlen(arg), "<li>%04X:%" PRIu64 "X:%" PRIu64 "</li>", entry->caid, entry->nodeid, entry->count);
+		}
+	}
+	else
+	{
+		snprintf(arg + strlen(arg), maxlen - strlen(arg), "<li><B>%04X:%" PRIu64 "X:%" PRIu64 "</B></li>", entry->caid, entry->nodeid, entry->count);
+	}
+}
+
+char *mk_t_cacheex_bl_list(void)
+{
+	// Max entry length is  caid(4) + :(1) + uint_64(21) + :(1) + uint_64(21) + <li></li>(9) +  1 = 58
+	// 65 + <b></b>(7)
+	// 97 + span-style:red(32)
+	int32_t count = tommy_hashlin_count(&ht_bl_cache);
+	int32_t maxlen = 97 * count;
+	if (!count)
+		{ return ""; }
+
+	char *ret;
+	if (!cs_malloc(&ret, maxlen))
+		return "";
+
+	tommy_hashlin_foreach_arg(&ht_bl_cache, bl_list_append, ret);
+
+	return ret;
+}
+
+void auto_good_nodes_list_append(void *arg, void *data)
+{
+	// Max entry length is  caid(4) + :(1) + uint_64(21) + :(1) + uint_64(21) + <li></li>(9) +  1 = 58
+	// 65 if whitelisted = bold
+	// 97 + span-style:red(32)
+	int32_t maxlen = 97 * tommy_hashlin_count(&ht_agn_cache);
+	AGN *entry = data;
+	uint8_t whitelisted = 0, autodetected = 0;
+
+	// ht wl
+	tommy_node* hti = tommy_hashlin_bucket(&ht_wl_cache, tommy_hash_u32(0, &entry->node_id , sizeof(entry->node_id)));
+	while (hti)
+	{
+		CX_HT_NL *obj = hti->data;
+
+		if (obj->caid == entry->caid && entry->node_id == obj->nodeid)
+		{
+			cs_log_dbg(D_CACHEEX, "ht_wl_cache -> %" PRIu64 "X whitelisted", entry->node_id);
+			whitelisted = 1;
+			break;
+		}
+		hti = hti->next;
+	}
+
+	// ht bl
+	hti = tommy_hashlin_bucket(&ht_bl_cache, tommy_hash_u32(0, &entry->node_id, sizeof(entry->node_id)));
+	while (hti)
+	{
+		CX_HT_NL *obj = hti->data;
+
+		if (obj->caid == entry->caid && obj->nodeid == entry->node_id && obj->autodetected == 1 )
+		{
+			autodetected = 1;
+			break;
+		}
+		hti = hti->next;
+	}
+
+	if (!whitelisted)
+	{
+		if (!autodetected)
+			snprintf(arg + strlen(arg), maxlen - strlen(arg), "<li>%04X:%" PRIu64 "X:%" PRIu64 "</li>", entry->caid, entry->node_id, entry->count);
+		else
+			snprintf(arg + strlen(arg), maxlen - strlen(arg), "<li><span style='color:red;'>%04X:%" PRIu64 "X:%" PRIu64 "</span></li>", entry->caid, entry->node_id, entry->count);
+	}
+	else
+	{
+		if (!autodetected)
+			snprintf(arg + strlen(arg), maxlen - strlen(arg), "<li><B>%04X:%" PRIu64 "X:%" PRIu64 "</B></li>", entry->caid, entry->node_id, entry->count);
+		else
+			snprintf(arg + strlen(arg), maxlen - strlen(arg), "<li><span style='color:red;'><B>%04X:%" PRIu64 "X:%" PRIu64 "</B></span></li>", entry->caid, entry->node_id, entry->count);
+	}
+}
+
+char *mk_t_cacheex_auto_good_nodes_list(void)
+{
+	// Max entry length is  caid(4) + :(1) + uint_64(21) + :(1) + uint_64(21) + <li></li>(9) +  1 = 58
+	// 65 if whitelisted = bold
+	// 97 + span-style:red(32)
+	int32_t count = tommy_hashlin_count(&ht_agn_cache);
+	int32_t maxlen = 97 * count;
+	if (!count)
+		{ return ""; }
+
+	char *ret;
+	if (!cs_malloc(&ret, maxlen))
+		return "";
+
+	tommy_hashlin_foreach_arg(&ht_agn_cache, auto_good_nodes_list_append, ret);
+
+	return ret;
+}
+
+char *mk_t_cacheex_nodes_caid_list(CX_NL_CAID *nodelist)
+{
+	if (!nodelist || !nodelist->cxnlnum)
+		return "";
+
+	// Max entry length is  caid(4) + :(1) + uint_64 == 21 + 1
+	int32_t i, maxlen = 27 * nodelist->cxnlnum, pos = 0;
+	char *ret;
+
+	if (!cs_malloc(&ret, maxlen))
+		return "";
+
+	const char *semicolon = "", *comma = "";
+	CX_NL_DATA_CAID *last = NULL;
+
+	for (i = 0; i < nodelist->cxnlnum; i++)
+	{
+		CX_NL_DATA_CAID *cur = &nodelist->cxnldata[i];
+		bool change = !last || last->caid != cur->caid;
+
+		if (change)
+		{
+			if (cur->caid)
+				pos += snprintf(ret + pos, maxlen - pos, "%s%04X:", semicolon, cur->caid);
+			else if (cur->nodeid)
+				pos += snprintf(ret + pos, maxlen - pos, "%s:%" PRIu64 "X", comma, cur->nodeid);
+			else
+				pos += snprintf(ret + pos, maxlen - pos, "%s", semicolon);
+
+			semicolon = ";";
+			comma = "";
+		}
+		pos += snprintf(ret + pos, maxlen - pos, "%s%" PRIu64 "X", comma, cur->nodeid);
+		comma = ",";
+		last = &nodelist->cxnldata[i];
+	}
+	return ret;
+}
+
+char *mk_t_cacheex_nodes_list(CX_NL *nodelist)
+{
+	if (!nodelist || !nodelist->cxnlnum)
+		return "";
+
+	// Max entry length is uint_64 == 21 +1
+	int32_t i, maxlen = 22 * nodelist->cxnlnum, pos = 0;
+
+	char *ret;
+	if (!cs_malloc(&ret, maxlen))
+		return "";
+
+	const char *comma = "";
+
+	for (i = 0; i < nodelist->cxnlnum; i++)
+	{
+		CX_NL_DATA *d = &nodelist->cxnldata[i];
+		if (d->nodeid <= UINT64_MAX)
+		{
+			pos += snprintf(ret + pos, maxlen - pos, "%s%" PRIu64 "X", comma, d->nodeid);
+		}
+		comma = ",";
+	}
+	return ret;
+}
+#endif
+
+ /*
  * mk_t-functions may return a constant empty string literal on allocation failure
  * or when the result is empty. Always release results via free_mk_t(); do not
  * free the returned value directly.

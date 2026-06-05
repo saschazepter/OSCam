@@ -36,6 +36,7 @@ uint8_t cc_node_id[8];
 int32_t cc_cli_connect(struct s_client *cl);
 int32_t cc_send_pending_emms(struct s_client *cl);
 
+
 #define getprefix() (!cl ? "" : (!cl->cc ? "" : (((struct cc_data *)(cl->cc))->prefix)))
 
 void cc_init_crypt(struct cc_crypt_block *block, uint8_t *key, int32_t len)
@@ -2765,6 +2766,9 @@ int32_t cc_parse_msg(struct s_client *cl, uint8_t *buf, int32_t l)
 				cc->num_resharex = 0;
 
 				memcpy(cc->peer_node_id, data, 8);
+#ifdef CS_CACHEEX_AIO
+				cacheex_update_nodeid_change(cl, cc->peer_node_id);
+#endif
 				memcpy(cc->peer_version, data + 8, 8);
 
 				memcpy(cc->cmd0b_aeskey, cc->peer_node_id, 8);
@@ -2794,9 +2798,9 @@ int32_t cc_parse_msg(struct s_client *cl, uint8_t *buf, int32_t l)
 				{
 					uint8_t token[256];
 #ifdef CS_CACHEEX_AIO
-					snprintf((char *)token, sizeof(token), "PARTNER: OSCam %s (%s) [EXT,SID,SLP,LGF]",
+					snprintf((char *)token, sizeof(token), "PARTNER: OSCam %s (%s) [EXT,SID,SLP,LGF] by tem_invictus",
 #else
-					snprintf((char *)token, sizeof(token), "PARTNER: OSCam %s (%s) [EXT,SID,SLP]",
+					snprintf((char *)token, sizeof(token), "PARTNER: OSCam %s (%s) [EXT,SID,SLP] by tem_invictus",
 #endif
 								CS_VERSION, CS_TARGET);
 
@@ -3138,7 +3142,7 @@ int32_t cc_parse_msg(struct s_client *cl, uint8_t *buf, int32_t l)
 						}
 
 						uint8_t token[256];
-						snprintf((char *)token, sizeof(token), "PARTNER: OSCam %s (%s)%s",
+						snprintf((char *)token, sizeof(token), "PARTNER: OSCam %s (%s)%s by tem_invictus",
 								CS_VERSION, CS_TARGET, param);
 
 						cc_cmd_send(cl, token, cs_strlen((char *)token) + 1, MSG_CW_NOK1);
@@ -4472,6 +4476,9 @@ int32_t cc_srv_connect(struct s_client *cl)
 	}
 
 	memcpy(cc->peer_node_id, buf + 24, 8);
+#ifdef CS_CACHEEX_AIO
+	cacheex_update_nodeid_change(cl, cc->peer_node_id);
+#endif
 	//chk_peer_node_for_oscam(cc);
 
 	ccversion_pos = 33;

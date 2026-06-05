@@ -80,6 +80,18 @@ static inline uint8_t checkECMD5CW(uint8_t *ecmd5_cw)
 	return 0;
 }
 
+// dropbadcws: if enabled on a reader, reject CWs flagged as bad by CW-cycle-check
+// (e.g. cycle mismatch/old cycle) even when they are localgenerated.
+static int should_drop_bad_cw(struct s_reader *reader, const char *user, const char *er_ecmf, const char *c_reader)
+{
+	if (reader && reader->dropbadcws)
+	{
+		cs_log("cyclecheck [Bad CW Cycle] for: %s %s from: %s -> lg-flagged -> but drop bad CWs", user, er_ecmf, c_reader);
+		return 1;
+	}
+	return 0;
+}
+
 /*
  * countCWpart is to prevent like this
  * D41A1A08B01DAD7A 0F1D0A36AF9777BD found -> ok
@@ -783,6 +795,8 @@ uint8_t checkcwcycle(struct s_client *client, ECM_REQUEST *er, struct s_reader *
 				return 0;
 #ifdef CS_CACHEEX_AIO
 			}
+			else if (should_drop_bad_cw(reader, user, er_ecmf, c_reader))
+				{ return 0; }
 			else
 			{
 				cs_log("cyclecheck [Bad CW Cycle] for: %s %s from: %s -> lg-flagged CW -> do nothing", user, er_ecmf, c_reader); //D_CWC| D_TRACE
@@ -852,6 +866,8 @@ uint8_t checkcwcycle(struct s_client *client, ECM_REQUEST *er, struct s_reader *
 				return 0;
 #ifdef CS_CACHEEX_AIO
 			}
+			else if (should_drop_bad_cw(reader, user, er_ecmf, c_reader))
+				{ return 0; }
 			else
 			{
 				cs_log("cyclecheck [Bad CW Cycle already Counted] for: %s %s from: %s -> lg-flagged CW -> do nothing", user, er_ecmf, c_reader); //D_CWC| D_TRACE

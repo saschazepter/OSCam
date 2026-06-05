@@ -37,6 +37,7 @@
     	"oscam_cpu_sum":"##OSCAM_CPU_SUM##"
     },
 	"totals":{
+		##TPLJSONHEADERAIO##
 		"total_users":"##TOTAL_USERS##",
 		"total_active":"##TOTAL_ACTIVE##",
 		"total_connected":"##TOTAL_CONNECTED##",
@@ -84,6 +85,7 @@
 		"rel_cachexhit":"##REL_CACHEXHIT##",
 		"total_cachesize":"##TOTAL_CACHESIZE##",
 		"total_cachesize_lg":"##TOTAL_CACHESIZE_LG##",
+		"blocklist_size":"##BLOCKLIST_SIZE##",
 		"total_elenr":"##TOTAL_ELENR##",
 		"total_eheadr":"##TOTAL_EHEADR##",
 		"total_emmerroruk_readers":"##TOTAL_EMMERRORUK_READERS##",

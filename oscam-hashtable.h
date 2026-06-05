@@ -7,8 +7,11 @@ typedef tommy_hashlin hash_table;
 typedef tommy_list list;
 
 void init_hash_table(void *ht, void *ll);
+void init_hash_table_matcher(void *ht);
 void add_hash_table(void *ht, void *ht_node, void *ll, void *ll_node, void *obj, void *key, int key_len);
+void add_hash_table_matcher(void *ht, void *ht_node, void *obj, void *key, int key_len);
 void *find_hash_table(void *ht, void *key, int key_len, void *compare);
+void *find_hash_table_matcher(void *ht, void *key, int key_len, void *compare, void *comp_arg);
 void *search_remove_elem_hash_table(void *ht, void *key, int key_len, void *compare);
 void *remove_elem_hash_table(void *ht, void *ht_node);
 int count_hash_table(void *ht);

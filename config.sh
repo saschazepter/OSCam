@@ -903,7 +903,7 @@ do
 		break
 	;;
 	'-v'|'--oscam-version')
-		version=`grep '^#define CS_VERSION' globals.h | cut -d\" -f2`
+		version=`awk -F'"' '/^#define CS_VERSION/ { version = $2 } END { print version }' globals.h`
 		echo $version
 		break
 	;;

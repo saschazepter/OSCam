@@ -4,6 +4,7 @@
 	</users>
 	<totals>
 		<cwok>##TOTAL_CWOK##</cwok>
+		<cwoklg>##TOTAL_CWOKLG##</cwoklg>
 		<cwnok>##TOTAL_CWNOK##</cwnok>
 		<cwignore>##TOTAL_CWIGN##</cwignore>
 		<cwtimeout>##TOTAL_CWTOUT##</cwtimeout>
@@ -20,6 +21,7 @@
 		<readeractive>##TOTAL_ACTIVE_READERS##</readeractive>
 		<readerconnected>##TOTAL_CONNECTED_READERS##</readerconnected>
 		<cwokreaders>##TOTAL_CWOK_READERS##</cwokreaders>
+		<cwoklgreaders>##TOTAL_CWOKLG_READERS##</cwoklgreaders>
 		<cwnokreaders>##TOTAL_CWNOK_READERS##</cwnokreaders>
 		<cwtimeoutreaders>##TOTAL_CWTOUT_READERS##</cwtimeoutreaders>
 		<readertotalhead>##TOTAL_EHEADR##</readertotalhead>

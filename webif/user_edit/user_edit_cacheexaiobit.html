@@ -8,8 +8,12 @@
 						</select>
 					</TD>
 				</TR>
+				<TR><TD><A>Cache-EX Stats enabled:</A><TD><input name="cacheex_enable_stats" value="0" type="hidden"><input name="cacheex_enable_stats" value="1" type="checkbox" ##CACHEEXSTATS##><label>enable cacheex stats for user</label></TD></TR>
 				<TR><TD><A>Cache-EX Maxhop:</A></TD><TD><input name="cacheex_maxhop" class="short" type="text" maxlength="4" value="##CACHEEX_MAXHOP##"></TD></TR>
 				<TR><TD><A>Cache-EX Maxhop LG:</A></TD><TD><input name="cacheex_maxhop_lg" class="short" type="text" maxlength="4" value="##CACHEEX_MAXHOP_LG##"></TD></TR>
+				<TR><TD><A>Cache-EX Maxhop per Caid:</A></TD><TD><input name="cacheex_maxhop_caid" type="text" value="##CACHEEX_MAXHOP_CAID##"><br />Format: caid:maxhop[,n]</TD></TR>
+				<TR><TD><A>Cache-EX Maxhop LG per Caid:</A></TD><TD><input name="cacheex_maxhop_lg_caid" type="text" value="##CACHEEX_MAXHOP_LG_CAID##"><br />Format: caid:maxhop[,n]</TD></TR>
+				<TR><TD><A>Cache-EX multiplier:</A></TD><TD><input name="cacheex_multiplier" class="short" type="text" maxlength="4" value="##CACHEEX_MULTIPLIER##"></TD></TR>
 				<TR><TD><A>No Wait Time:</A></TD><TD><input name="no_wait_time" value="0" type="hidden"><input name="no_wait_time" value="1" type="checkbox" ##NWTCHECKED##><label>no wait time</label></TD></TR>
 				<TR><TD><A>Cache-EX 3 ECM filter:</A></TD><TD><input name="cacheex_ecm_filter" type="text" maxlength="320" value="##CACHEEX_ECM_FILTER##"></TD></TR>
 				<TR><TD>Cache-EX 3 filter adv.:</TD>
@@ -56,6 +60,7 @@
 						<TABLE>
 							<TR>
 								<TD><input name="cacheex_cw_check_for_push" value="0" type="hidden"><input name="cacheex_cw_check_for_push" value="1" type="checkbox" ##USECWCHECKFORPUSHCHECKED##><label>push only when cacheex_cw_check counter reached</label></TD>
+								<TD><input name="cacheex_cw_check_for_push_disable_lg_passthrough" value="0" type="hidden"><input name="cacheex_cw_check_for_push_disable_lg_passthrough" value="1" type="checkbox" ##USECWCHECKFORPUSHDISLGCHECKED##><label for="cacheex_cw_check_for_push_disable_lg_passthrough">disable LG passthrough</label></TD>
 							</TR>
 						</TABLE>
 					</TD>

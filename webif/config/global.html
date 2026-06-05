@@ -76,6 +76,27 @@
 			<TR><TD><A>Skip CWs checksum test only for:</A></TD><TD><textarea name="disablecrccws_only_for" rows="3" class="bt">##IGNCHKSUMONLYFORGLOBAL##</textarea>
 				</TD>
 			</TR>
+			<TR><TD><A>CW checksum test "only-for-mode":</A></TD>
+				<TD>
+					<input name="enablecrccws" type="hidden" value="0"><input name="enablecrccws" type="checkbox" value="1" ##ENABLECRCCWSCHECKEDGLOBAL##>
+				</TD>
+			</TR>
+			<TR><TD><A>CW checksum test only for:</A></TD><TD><textarea name="enablecrccws_only_for" rows="3" class="bt">##CHKSUMONLYFORGLOBAL##</textarea>
+			</TD>
+			</TR>
+			<TR><TD><A>Drop CWs with wrong checksum (global):</A></TD>
+				<TD>
+					<input name="dropbadcws" type="hidden" value="0"><input name="dropbadcws" type="checkbox" value="1" ##DROPBADCWSGLOBAL##>
+				</TD>
+			</TR>
+			<TR><TD><A>Global ECM header-whitelist (enable):</A></TD>
+				<TD>
+					<input name="ecm_hdr_whitelist_global" type="hidden" value="0"><input name="ecm_hdr_whitelist_global" type="checkbox" value="1" ##ECMHEADERWHITELIST_GLOBAL##>
+				</TD>
+			</TR>
+			<TR><TD><A>Global ECM header-whitelist:</A></TD>
+				<TD><textarea name="ecm_hdr_whitelist" rows="3" class="bt">##ECMHEADERWHITELIST##</textarea></TD>
+			</TR>
 			<TR><TH COLSPAN="2">Logging</TH></TR>
 			<TR><TD><A>Usr file:</A></TD>
 				<TD CLASS="invisible">

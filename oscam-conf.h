@@ -17,6 +17,7 @@ enum opt_types
 	OPT_FUNC_EXTRA,
 	OPT_SAVE_FUNC,
 	OPT_FIXUP_FUNC,
+	OPT_FLOAT,
 };
 
 struct config_list
@@ -31,6 +32,7 @@ struct config_list
 		uint8_t    d_uint8;
 		int32_t    d_int32;
 		uint32_t   d_uint32;
+		float	   d_float;
 		char       *d_char;
 		long       d_extra;
 		uint32_t   array_size;
@@ -76,6 +78,14 @@ struct config_list
 		.config_name  = __name, \
 		.var_offset   = __var_ofs, \
 		.def.d_uint32 = __default \
+	}
+
+#define DEF_OPT_FLOAT(__name, __var_ofs, __default) \
+	{ \
+		.opt_type    = OPT_FLOAT, \
+		.config_name = __name, \
+		.var_offset  = __var_ofs, \
+		.def.d_float  = __default \
 	}
 
 #define DEF_OPT_STR(__name, __var_ofs, __default) \
@@ -147,6 +157,7 @@ struct config_sections
 
 int32_t strToIntVal(char *value, int32_t defaultvalue);
 uint32_t strToUIntVal(char *value, uint32_t defaultvalue);
+float strToFloatVal(char *value, float defaultvalue);
 
 void fprintf_conf(FILE *f, const char *varname, const char *fmt, ...) __attribute__ ((format (printf, 3, 4)));
 

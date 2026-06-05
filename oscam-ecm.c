@@ -2,6 +2,7 @@
 
 #include "globals.h"
 #include <math.h>
+#include <stdarg.h>
 #include "cscrypt/md5.h"
 #include "module-anticasc.h"
 #include "module-cacheex.h"
@@ -36,6 +37,38 @@ extern int32_t exit_oscam;
 extern CS_MUTEX_LOCK ecm_pushed_deleted_lock;
 extern struct ecm_request_t	*ecm_pushed_deleted;
 
+#ifdef CS_CACHEEX
+static void append_reason(char *buf, size_t buf_len, int *offset, const char *fmt, ...)
+{
+	if(!buf || !offset || buf_len == 0)
+		{ return; }
+
+	if(*offset < 0)
+		{ *offset = 0; }
+	if((size_t)*offset >= buf_len)
+	{
+		*offset = (int)buf_len - 1;
+		return;
+	}
+
+	va_list args;
+	va_start(args, fmt);
+	int written = vsnprintf(buf + *offset, buf_len - (size_t)*offset, fmt, args);
+	va_end(args);
+
+	if(written < 0)
+	{
+		*offset = (int)buf_len - 1;
+		return;
+	}
+
+	if((size_t)written >= buf_len - (size_t)*offset)
+		{ *offset = (int)buf_len - 1; }
+	else
+		{ *offset += written; }
+}
+#endif
+
 static pthread_mutex_t cw_process_sleep_cond_mutex;
 static pthread_cond_t cw_process_sleep_cond;
 static int cw_process_wakeups;
@@ -65,8 +98,7 @@ void free_ecm_cache(void)
 
 void init_ecm_cache(void)
 {
-#ifdef CS_CACHEEX
-	if(cfg.cw_cache_size > 0 || cfg.cw_cache_memory > 0)
+	if(cfg.ecm_cache_size > 0 || cfg.ecm_cache_memory > 0)
 	{
 		init_hash_table(&ht_ecm_cache, &ll_ecm_cache);
 		if (pthread_rwlock_init(&ecm_cache_lock,NULL) != 0)
@@ -74,7 +106,6 @@ void init_ecm_cache(void)
 		else
 			{ ecm_cache_init_done = 1; }
 	}
-#endif
 }
 
 static uint8_t time_sort(ECM_CACHE *a, ECM_CACHE *b)
@@ -1030,6 +1061,9 @@ static void *cw_process(void)
 				free_push_in_ecm(ecmt);
 				ecmt = ecm;
 			}
+#ifdef CS_CACHEEX_AIO
+			cacheex_cleanup_blocklist();
+#endif
 #endif
 
 			cs_ftime(&ecmc_time);
@@ -1401,7 +1435,7 @@ int32_t send_dcw(struct s_client *client, ECM_REQUEST *er)
 	static const char *stxtEx[16] = {"", "group", "caid", "ident", "class", "chid", "queue", "peer", "sid", "", "", "", "", "", "", ""};
 	static const char *stxtWh[16] = {"", "user ", "reader ", "server ", "lserver ", "", "", "", "", "", "", "", "" , "" , "", ""};
 #ifdef CS_CACHEEX_AIO
-	char sby[100] = "", sreason[100] = "", scwcinfo[32] = "", schaninfo[CS_SERVICENAME_SIZE] = "", srealecmtime[50]="";
+	char sby[100] = "", sreason[256] = "", scwcinfo[32] = "", schaninfo[CS_SERVICENAME_SIZE] = "", srealecmtime[50]="";
 #else
 	char sby[100] = "", sreason[70] = "", scwcinfo[32] = "", schaninfo[CS_SERVICENAME_SIZE] = "", srealecmtime[50]="";
 #endif
@@ -1437,8 +1471,9 @@ int32_t send_dcw(struct s_client *client, ECM_REQUEST *er)
 
 	// check if ecm_answer from pending's
 	if(ea_orig && ea_orig->is_pending && er->rc == E_FOUND)
-		{ er->rc = E_CACHE2; }
-
+		{
+			er->rc = E_CACHE2;
+		}
 
 	// check if answer from cacheex-1 reader
 	if(er->rc == E_FOUND && er_reader && cacheex_reader(er_reader)) // so add hit to cacheex mode 1 readers
@@ -1537,6 +1572,8 @@ int32_t send_dcw(struct s_client *client, ECM_REQUEST *er)
 	if(er->msglog[0])
 	{
 		cx = snprintf(sreason, sizeof(sreason) - 1, " (%s)", er->msglog);
+		if(cx < 0 || cx >= (int)sizeof(sreason))
+			{ cx = (int)sizeof(sreason) - 1; }
 	}
 #else
 	if(er->msglog[0])
@@ -1555,40 +1592,57 @@ int32_t send_dcw(struct s_client *client, ECM_REQUEST *er)
 	int cx2 = 0;
 	if(er->rc >= E_CACHEEX && er->cacheex_wait_time && er->cacheex_wait_time_expired)
 	{
-		cx2 = snprintf(sreason+cx, (sizeof sreason)-cx, " (wait_time over)");
+		cx2 = cx;
+		append_reason(sreason, sizeof(sreason), &cx2, " (wait_time over)");
 	}
 	else
 	{
 		cx2 = cx;
 	}
 
-	if(er->cw_count>1)
+	if((er->cw_count & ~(0x1F000000))>1)
 	{
-#ifdef CS_CACHEEX_AIO
-		if(er->cw_count > 0x0F000000 || er->localgenerated)
-		{
-			uint32_t cw_count_cleaned = er->cw_count ^ 0x0F000000;
-			if(cw_count_cleaned > 1)
-				snprintf(sreason+cx2, (sizeof sreason)-cx2, " (cw count %d) (lg)", cw_count_cleaned);
-			else
-				snprintf(sreason+cx2, (sizeof sreason)-cx2, " (lg)");
-		}
-		else
-		{
-#endif
-
-			snprintf (sreason+cx2, (sizeof sreason)-cx2, " (cw count %d)", er->cw_count);
-
-#ifdef CS_CACHEEX_AIO
-		}
-
+		append_reason(sreason, sizeof(sreason), &cx2, " (cw count %02d)", (er->cw_count & ~(0x1F000000)));
 	}
-	else
+#ifdef CS_CACHEEX_AIO
+	if ((er->cw_count & 0x0F000000) > 0 || er->localgenerated)
 	{
-		if(er->localgenerated)
-			snprintf(sreason+cx2, (sizeof sreason)-cx2, " (lg)");
-#endif
+		append_reason(sreason, sizeof(sreason), &cx2, " (lg)");
 	}
+
+	if ((er->cw_count & 0x10000000) > 0)
+	{
+		append_reason(sreason, sizeof(sreason), &cx2, " (prio)");
+	}
+
+	uint8_t cxSrcid[8] = { 0 };
+	if (memcmp(er->cacheex_srcid, cxSrcid, 8) != 0)
+	{
+		append_reason(sreason, sizeof(sreason), &cx2, " - src-nodeid %" PRIu64 "X", cacheex_node_id(er->cacheex_srcid));
+	}
+
+	// 48/64bit cw log
+	uint8_t cw4864bit = 64;
+	uint8_t n, csum;
+	uint8_t hit = 0;
+	uint8_t oe = checkCWpart(er->cw, 0) ? 0 : 8;
+
+	for(n = 0; n < 8; n += 4)
+	{
+		csum = ((er->cw[n + oe] + er->cw[n + oe + 1] + er->cw[n + oe + 2]) & 0xff);
+		if(er->cw[n + oe + 3] == csum)
+		{
+			hit++;
+		}
+	}
+	if(hit > 1)
+	{
+		cw4864bit = 48;
+	}
+
+	append_reason(sreason, sizeof(sreason), &cx2, " [%u]", cw4864bit);
+
+#endif
 
 #endif
 
@@ -1621,6 +1675,14 @@ int32_t send_dcw(struct s_client *client, ECM_REQUEST *er)
 		client->cwfound++;
 		client->account->cwfound++;
 		first_client->cwfound++;
+#ifdef CS_CACHEEX_AIO
+		if(er->localgenerated)
+		{
+			client->account->cwfoundlg++;
+			first_client->cwfoundlg++;
+			client->cwfoundlg++;
+		}
+#endif
 		break;
 	}
 	case E_CACHE1:
@@ -1637,6 +1699,14 @@ int32_t send_dcw(struct s_client *client, ECM_REQUEST *er)
 			er->cacheex_src->cwcacheexhit++;
 			if(er->cacheex_src->account)
 				{ er->cacheex_src->account->cwcacheexhit++; }
+		}
+#endif
+#ifdef CS_CACHEEX_AIO
+		if(er->localgenerated)
+		{
+			client->account->cwcachelg++;
+			first_client->cwcachelg++;
+			client->cwcachelg++;
 		}
 #endif
 		break;
@@ -1732,11 +1802,11 @@ int32_t send_dcw(struct s_client *client, ECM_REQUEST *er)
 				{
 					if(zaptime-30 < client->client_zap_list[k].lasttime && client->client_zap_list[k].request_stage == 10)
 					{
-						cs_log_dbg(D_TRACE, "[zaplist] ACoSC for Client: %s  more then 10 ECM's for %04X@%06X/%04X/%04X", username(client),  client->client_zap_list[k].caid, client->client_zap_list[k].provid, client->client_zap_list[k].chid, client->client_zap_list[k].sid);
+						cs_log_dbg(D_TRACE | D_LB, "[zaplist] ACoSC for Client: %s  more then 10 ECM's for %04X@%06X/%04X/%04X", username(client),  client->client_zap_list[k].caid, client->client_zap_list[k].provid, client->client_zap_list[k].chid, client->client_zap_list[k].sid);
 						active_sid_count ++;
 					}
 				}
-				cs_log_dbg(D_TRACE, "[zaplist] ACoSC for Client: %s  active_sid_count= %i with more than 10 followed ECM's (mas:%i (%s))", username(client), active_sid_count, max_active_sids, info1);
+				cs_log_dbg(D_TRACE | D_LB, "[zaplist] ACoSC for Client: %s  active_sid_count= %i with more than 10 followed ECM's (mas:%i (%s))", username(client), active_sid_count, max_active_sids, info1);
 			}
 
 			if(client->account->acosc_penalty_active == 0 && max_active_sids > 0 && active_sid_count > max_active_sids) //max_active_sids reached
@@ -1766,7 +1836,7 @@ int32_t send_dcw(struct s_client *client, ECM_REQUEST *er)
 			if(client->account->acosc_penalty_active > 0)
 			{
 				if(client->account->acosc_penalty_active == 4)
-					{ cs_log_dbg(D_TRACE, "[zaplist] ACoSC for Client: %s  penalty_duration: %" PRId64 " seconds left(%s)", username(client), (int64_t)(client->account->acosc_penalty_until - zaptime), info3); }
+					{ cs_log_dbg(D_TRACE | D_LB, 	"[zaplist] ACoSC for Client: %s  penalty_duration: %" PRId64 " seconds left(%s)", username(client), (int64_t)(client->account->acosc_penalty_until - zaptime), info3); }
 
 				int16_t lt = get_module(client)->listenertype;
 				switch(penalty)
@@ -1839,7 +1909,16 @@ int32_t send_dcw(struct s_client *client, ECM_REQUEST *er)
 	}
 #endif
 
-	if(cfg.double_check && er->rc <= E_CACHE2 && er->selected_reader && is_double_check_caid(er, &cfg.double_check_caid))
+	if (cfg.double_check &&
+#ifdef CS_CACHEEX_AIO
+		(
+		!er->localgenerated
+		|| !is_localreader(er->selected_reader, er)
+		)
+		&&
+#endif
+		er->rc <= E_CACHE2 && er->selected_reader && is_double_check_caid(er, &cfg.double_check_caid)
+	)
 	{
 		if(er->checked == 0) // First CW, save it and wait for next one
 		{
@@ -2071,6 +2150,7 @@ void add_cache_from_reader(ECM_REQUEST *er, struct s_reader *rdr, uint32_t csp_h
 #ifdef CS_CACHEEX_AIO
 		ecm->ecm_time = ecm_time;
 		ecm->localgenerated = er->localgenerated;
+		memset(ecm->cacheex_srcid, 0, 8);
 #endif
 #ifdef CS_CACHEEX
 		if(rdr && cacheex_reader(rdr))
@@ -2431,6 +2511,43 @@ int32_t write_ecm_answer(struct s_reader *reader, ECM_REQUEST *er, int8_t rc, ui
 		return 0;
 	}
 
+#ifdef CS_CACHEEX_AIO
+	// check CW time from reader if not a fallback-request
+	if (rc < E_NOTFOUND && er->stage < 4 && er->reader_avail > 1 && er->fallback_reader_count > 0)
+	{
+		uint16_t cw_min_time = 0;
+		struct s_client	*clcw = er->client;
+
+		if (check_client(clcw) && clcw && clcw->account && (clcw->account->cw_min_time.cvnum > 0) && caidvaluetab_get_value(&clcw->account->cw_min_time, er->caid, 0) && (cfg.cw_min_time_for_proxy || clcw->account->cw_min_time_for_proxy))
+		{
+			cw_min_time = caidvaluetab_get_value(&clcw->account->cw_min_time, er->caid, 0);
+		}
+		else if (cfg.cw_min_time_for_proxy || (check_client(clcw) && clcw && clcw->account && clcw->account->cw_min_time_for_proxy))
+		{
+			cw_min_time = caidvaluetab_get_value(&cfg.cw_min_time, er->caid, 0);
+		}
+
+		if (cw_min_time)
+		{
+			// too early CW => dont use
+			int64_t ecm_cw_time = 0;
+			ecm_cw_time = comp_timeb(&now, &er->tps);
+			if (ecm_cw_time < cw_min_time)
+			{
+				char cwstr[33];
+				cs_hexdump(0, cw, 16, cwstr, sizeof(cwstr));
+				cs_log("CW %s - %04X:%06X:%04X from reader %s not used: time elapsed from ECM-request => CW : %" PRId64 "ms < %hums", cwstr, er->caid, er->prid, er->srvid, reader ? reader->label : "-", ecm_cw_time, cw_min_time);
+				if(er->reader_requested == er->reader_count)
+				{
+					er->cw_dont_use = 1;
+					fallback_timeout(er);
+				}
+				cs_writeunlock(__func__, &ea->ecmanswer_lock);
+				return 0;
+			}
+		}
+	}
+#endif
 	// bad/wrong chksum/ecm
 	if(rc == E_NOTFOUND && rcEx == E2_WRONG_CHKSUM)
 	{
@@ -2456,18 +2573,39 @@ int32_t write_ecm_answer(struct s_reader *reader, ECM_REQUEST *er, int8_t rc, ui
 		cs_log_dbg(D_TRACE | D_LB, "WARNING: reader %s send fake cw, set rc=E_NOTFOUND!", reader ? reader->label : "-");
 	}
 
-	if(rc < E_NOTFOUND && cw && !chk_halfCW(er,cw))
+	if(rc < E_NOTFOUND && cw && !chk_halfCW(er, cw, sizeof(er->cw)))
 	{
 		rc = E_NOTFOUND;
-		cs_log_dbg(D_TRACE | D_LB, "WARNING: reader %s send wrong swapped NDS cw, set rc=E_NOTFOUND!", reader ? reader->label : "-");
+		cs_log_dbg(D_TRACE | D_LB, "WARNING: reader %s CW check failed (HALF expected; got FULL or malformed)", reader ? reader->label : "-");
+	}
+
+	if(rc < E_NOTFOUND && cw && !chk_fullCW(er, cw, sizeof(er->cw)))
+	{
+		rc = E_NOTFOUND;
+		cs_log_dbg(D_TRACE | D_LB, "WARNING: reader %s CW check failed (FULL expected; got HALF or malformed)", reader ? reader->label : "-");
 	}
 
 	if(reader && cw && rc < E_NOTFOUND)
 	{
+#ifdef CS_CACHEEX_AIO
+		// crc-check enabled only for
+		if (cfg.enablecrccws)
+		{
+			if (chk_if_ignore_checksum(er, &cfg.enablecrccws_only_for)) // use chk_if_ignore_checksum - "wrong" name but correct functional need ;)
+			{
+				goto crcdefaultcheck; // lazy as fuck - just a quick'n'dirty try
+			}
+		}
+		else
+		{
+#endif
 		if(!cfg.disablecrccws && !reader->disablecrccws)
 		{
 			if(!chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) && !chk_if_ignore_checksum(er, &reader->disablecrccws_only_for))
 			{
+#ifdef CS_CACHEEX_AIO
+crcdefaultcheck: ;
+#endif
 				uint8_t i, c;
 				for(i = 0; i < 16; i += 4)
 				{
@@ -2480,8 +2618,11 @@ int32_t write_ecm_answer(struct s_reader *reader, ECM_REQUEST *er, int8_t rc, ui
 						{
 							nano = er->ecm[5]; // seca nano protection
 						}
-
+#ifdef CS_CACHEEX_AIO
+						if ((reader->dropbadcws || cfg.dropbadcws) && !nano) // only drop controlword if no cw encryption is applied
+#else
 						if(reader->dropbadcws && !nano) // only drop controlword if no cw encryption is applied
+#endif
 						{
 							rc = E_NOTFOUND;
 							rcEx = E2_WRONG_CHKSUM;
@@ -2521,12 +2662,28 @@ int32_t write_ecm_answer(struct s_reader *reader, ECM_REQUEST *er, int8_t rc, ui
 			cs_log_dbg(D_TRACE, "notice: CW checksum check disabled");
 		}
 
-		if(chk_if_ignore_checksum(er, &reader->disablecrccws_only_for) && caid_is_videoguard(er->caid)
 #ifdef CS_CACHEEX_AIO
-		&& !chk_srvid_disablecrccws_only_for_exception(er)
-#endif
-		)
+		}
+
+		// crc-check enabled only for
+		if (cfg.enablecrccws)
 		{
+			if (!chk_if_ignore_checksum(er, &cfg.enablecrccws_only_for) && !chk_srvid_disablecrccws_only_for_exception(er)) // use chk_if_ignore_checksum - "wrong" name but correct functional need ;)
+			{
+				goto crcdefaultcheckall; // lazy as fuck - just a quick'n'dirty try
+			}
+		}
+		else
+		{
+
+		if((chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) || chk_if_ignore_checksum(er, &reader->disablecrccws_only_for)) && !chk_srvid_disablecrccws_only_for_exception(er))
+#else
+		if(chk_if_ignore_checksum(er, &reader->disablecrccws_only_for) && caid_is_videoguard(er->caid))
+#endif
+		{
+			#ifdef CS_CACHEEX_AIO
+			crcdefaultcheckall: ;
+			#endif
 			uint8_t k, csum;
 			uint8_t hit = 0;
 			uint8_t oe = checkCWpart(cw, 0) ? 0 : 8;
@@ -2542,7 +2699,11 @@ int32_t write_ecm_answer(struct s_reader *reader, ECM_REQUEST *er, int8_t rc, ui
 			{
 				char ecmd5s[17 * 3];
 				cs_hexdump(0, er->ecmd5, 16, ecmd5s, sizeof(ecmd5s));
+#ifdef CS_CACHEEX_AIO
+				if (reader->dropbadcws || cfg.dropbadcws)
+#else
 				if(reader->dropbadcws)
+#endif
 				{
 					rc = E_NOTFOUND;
 					rcEx = E2_WRONG_CHKSUM;
@@ -2564,7 +2725,9 @@ int32_t write_ecm_answer(struct s_reader *reader, ECM_REQUEST *er, int8_t rc, ui
 				}
 			}
 		}
-
+#ifdef CS_CACHEEX_AIO
+		}
+#endif
 	}
 
 #ifdef CW_CYCLE_CHECK
@@ -2573,7 +2736,7 @@ int32_t write_ecm_answer(struct s_reader *reader, ECM_REQUEST *er, int8_t rc, ui
 	if(!checkcwcycle(er->client, er, reader, cw, rc, cwc_ct, cwc_ncwc))
 	{
 #ifdef CS_CACHEEX_AIO
-		if(!er->localgenerated)
+		if(!er->localgenerated || (reader && reader->dropbadcws))
 		{
 #endif
 			rc = E_NOTFOUND;
@@ -2677,7 +2840,10 @@ int32_t write_ecm_answer(struct s_reader *reader, ECM_REQUEST *er, int8_t rc, ui
 			reader->ecmsok++;
 #ifdef CS_CACHEEX_AIO
 			if(er->localgenerated)
+			{
 				reader->ecmsoklg++;
+				reader->webif_ecmsoklg++;
+			}
 #endif
 			reader->webif_ecmsok++;
 #ifdef CS_CACHEEX
@@ -2834,7 +3000,7 @@ void write_ecm_answer_fromcache(struct s_write_from_cache *wfc)
 	ecm = wfc->er_cache;
 
 #ifdef CS_CACHEEX_AIO
-	if(ecm->localgenerated || (ecm->cw_count > 0x0F000000))
+	if(ecm->localgenerated || ((ecm->cw_count & 0x0F000000) > 0))
 		er->localgenerated = 1;
 #endif
 
@@ -2851,6 +3017,10 @@ void write_ecm_answer_fromcache(struct s_write_from_cache *wfc)
 		if(ecm->cacheex_src) // from cacheex or csp
 			{
 				er->rc = E_CACHEEX;
+#ifdef CS_CACHEEX_AIO
+				er->cacheex_hop = ecm->cacheex_hop;
+				memcpy(er->cacheex_srcid, ecm->cacheex_srcid, 8);
+#endif
 			}
 		else
 #endif
@@ -2908,11 +3078,15 @@ void write_ecm_answer_fromcache(struct s_write_from_cache *wfc)
 
 		if(rc_orig == E_UNHANDLED)
 		{
-			cs_log_dbg(D_LB,"{client %s, caid %04X, prid %06X, srvid %04X} [write_ecm_answer_fromcache] found cw in CACHE (count %d)!", (check_client(er->client)?er->client->account->usr:"-"),er->caid, er->prid, er->srvid,
 #ifdef CS_CACHEEX_AIO
-					(er->cw_count > 0x0F000000) ? er->cw_count ^= 0x0F000000 : er->cw_count);
+			uint32_t cw_count_cleaned = er->cw_count;
+			// ((er->cw_count & ~(0x0F000000)) > 0) ? cw_count_cleaned &= ~(0x0F000000) : (cw_count_cleaned = 1);
+			cw_count_cleaned &= ~(0x0F000000);
+			cw_count_cleaned &= ~(0x10000000);
+
+			cs_log_dbg(D_LB,"{client %s, caid %04X, prid %06X, srvid %04X} [write_ecm_answer_fromcache] found cw in CACHE (count %d) %s%s!", (check_client(er->client)?er->client->account->usr:"-"),er->caid, er->prid, er->srvid, cw_count_cleaned, (er->localgenerated || (er->cw_count & 0x0F000000) > 0)? "(lg)" :"", ((er->cw_count & 0x10000000) > 0)? "(prio)" :"");
 #else
-					er->cw_count);
+			cs_log_dbg(D_LB,"{client %s, caid %04X, prid %06X, srvid %04X} [write_ecm_answer_fromcache] found cw in CACHE (count %d)!", (check_client(er->client)?er->client->account->usr:"-"),er->caid, er->prid, er->srvid, er->cw_count);
 #endif
 			send_dcw(er->client, er);
 		}
@@ -2977,8 +3151,8 @@ static bool ecm_cache_check(ECM_REQUEST *er)
 		SAFE_RWLOCK_UNLOCK(&ecm_cache_lock);
 		return true;
 	}
-	else{
-		cs_log_dbg(D_CW_CACHE,"[ecm_cache] ecm_cache_init_done %i cfg.ecm_cache_size: %"PRIu32" cfg.ecm_cache_memory %"PRIu32" MiB", ecm_cache_init_done, cfg.ecm_cache_size, cfg.ecm_cache_memory);
+	else
+	{
 		return true;
 	}
 }
@@ -3337,7 +3511,11 @@ void get_cw(struct s_client *client, ECM_REQUEST *er)
 	//******** CHECK IF FOUND ECM IN CACHE
 	struct ecm_request_t *ecm = NULL;
 	ecm = check_cache(er, client);
+#ifdef CS_CACHEEX_AIO
+	if(ecm && !ecm->cw_dont_use) // found in cache
+#else
 	if(ecm) // found in cache
+#endif
 	{
 		cs_log_dbg(D_LB,"{client %s, caid %04X, prid %06X, srvid %04X} [get_cw] cw found immediately in cache! ", (check_client(er->client)?er->client->account->usr:"-"),er->caid, er->prid, er->srvid);
 
@@ -3787,6 +3965,22 @@ int32_t format_ecm(ECM_REQUEST *ecm, char *result, size_t size)
 	else if (ecm->selected_reader && ecm->selected_reader->typ == R_GBOX && !ecm->gbox_ecm_dist)
 		{ return ecmfmt(result, size, ecm->caid, ecm->onid, ecm->prid, ecm->chid, ecm->pid, ecm->srvid, ecm->ecmlen, ecmd5hex, csphash, cwhex, ecm->selected_reader->gbox_cw_src_peer, ecm->selected_reader->currenthops, payload, tier); }
 	else
+#endif
+#ifdef CS_CACHEEX_AIO
+	{
+		uint8_t hop = 0;
+		if (ecm->selected_reader && ecm->selected_reader->currenthops)
+		{
+			hop = ecm->selected_reader->currenthops;
+		}
+		else if (ecm->selected_reader && ecm->selected_reader->cacheex.mode)
+		{
+			hop = ecm->cacheex_hop;
+		}
+
+		return ecmfmt(result, size, ecm->caid, ecm->onid, ecm->prid, ecm->chid, ecm->pid, ecm->srvid, ecm->ecmlen, ecmd5hex, csphash, cwhex, 0,
+		hop, payload, tier);
+	}
 #endif
 		return ecmfmt(result, size, ecm->caid, ecm->onid, ecm->prid, ecm->chid, ecm->pid, ecm->srvid, ecm->ecmlen, ecmd5hex, csphash, cwhex, 0,
 		((ecm->selected_reader && ecm->selected_reader->currenthops) ? ecm->selected_reader->currenthops : 0), payload, tier);

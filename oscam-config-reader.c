@@ -72,7 +72,12 @@ static void ecmheaderwhitelist_fn(const char *token, char *value, void *setting,
 	if(value)
 	{
 		if(cs_strlen(value))
-			chk_ecm_hdr_whitelist(value, &rdr->ecm_hdr_whitelist);
+			chk_ecm_hdr_whitelist(value, &rdr->ecm_hdr_whitelist
+#ifdef CS_CACHEEX_AIO
+			, 0);
+#else
+			);
+#endif
 		else
 			ecm_hdr_whitelist_clear(&rdr->ecm_hdr_whitelist);
 		return;
@@ -533,34 +538,6 @@ static void flags_fn(const char *token, char *value, void *setting, long flag, F
 
 #ifdef READER_VIDEOGUARD
 static void ins7E_fn(const char *token, char *value, void *setting, long var_size, FILE *f)
-{
-	uint8_t *var = setting;
-	var_size -= 1; // var_size contains sizeof(var) which is [X + 1]
-	if(value)
-	{
-		int32_t len = cs_strlen(value);
-		if(len != var_size * 2 || key_atob_l(value, var, len))
-		{
-			if(len > 0)
-				{ fprintf(stderr, "reader %s parse error, %s=%s\n", token, token, value); }
-			memset(var, 0, var_size + 1);
-		}
-		else
-		{
-			var[var_size] = 1; // found and correct
-		}
-		return;
-	}
-	if(var[var_size])
-	{
-		char tmp[var_size * 2 + 1];
-		fprintf_conf(f, token, "%s\n", cs_hexdump(0, var, var_size, tmp, sizeof(tmp)));
-	}
-	else if(cfg.http_full_cfg)
-		{ fprintf_conf(f, token, "\n"); }
-}
-
-static void ins42_fn(const char *token, char *value, void *setting, long var_size, FILE *f)
 {
 	uint8_t *var = setting;
 	var_size -= 1; // var_size contains sizeof(var) which is [X + 1]
@@ -1230,7 +1207,10 @@ static const struct config_list reader_opts[] =
 	DEF_OPT_INT8("cacheex"                        , OFS(cacheex.mode),                    0),
 	DEF_OPT_INT8("cacheex_maxhop"                 , OFS(cacheex.maxhop),                  0),
 #ifdef CS_CACHEEX_AIO
-	DEF_OPT_INT8("cacheex_maxhop_lg"              , OFS(cacheex.maxhop_lg),                  0),
+	DEF_OPT_INT8("cacheex_maxhop_lg"              , OFS(cacheex.maxhop_lg),               0),
+	DEF_OPT_FUNC("cacheex_maxhop_caid"            , OFS(cacheex.maxhop_per_caid),         caidvaluetab_fn),
+	DEF_OPT_FUNC("cacheex_maxhop_lg_caid"         , OFS(cacheex.maxhop_lg_per_caid),      caidvaluetab_fn),
+	DEF_OPT_UINT8("cacheex_multiplier"            , OFS(cacheex.cw_multiplier),           0),
 #endif
 	DEF_OPT_FUNC("cacheex_ecm_filter"             , OFS(cacheex.filter_caidtab),          cacheex_hitvaluetab_fn),
 	DEF_OPT_UINT8("cacheex_allow_request"         , OFS(cacheex.allow_request),           0),
@@ -1242,6 +1222,7 @@ static const struct config_list reader_opts[] =
 	DEF_OPT_UINT8("cacheex_block_fakecws"         , OFS(cacheex.block_fakecws),           0),
 #ifdef CS_CACHEEX_AIO
 	DEF_OPT_UINT8("cacheex_cw_check_for_push"     , OFS(cacheex.cw_check_for_push),       0),
+	DEF_OPT_UINT8("cacheex_cw_check_for_push_disable_lg_passthrough", OFS(cacheex.cw_check_for_push_disable_lg_passthrough), 0),
 	DEF_OPT_UINT8("cacheex_lg_only_remote_settings", OFS(cacheex.lg_only_remote_settings), 1),
 	DEF_OPT_UINT8("cacheex_localgenerated_only"   , OFS(cacheex.localgenerated_only),     0),
 	DEF_OPT_FUNC("cacheex_localgenerated_only_caid", OFS(cacheex.localgenerated_only_caidtab), check_caidtab_fn),
@@ -1251,6 +1232,7 @@ static const struct config_list reader_opts[] =
 	DEF_OPT_FUNC("cacheex_localgenerated_only_in_caid", OFS(cacheex.localgenerated_only_in_caidtab), check_caidtab_fn),
 	DEF_OPT_FUNC_X("cacheex_lg_only_in_tab"       , OFS(cacheex.lg_only_in_tab),          ftab_fn, FTAB_ACCOUNT),
 	DEF_OPT_FUNC("cacheex_nopushafter"            , OFS(cacheex.cacheex_nopushafter_tab), caidvaluetab_fn),
+	DEF_OPT_UINT8("cacheex_enable_stats"          , OFS(cacheex.enable_stats),            0),
 #endif
 #endif
 	DEF_OPT_FUNC("caid"                           , OFS(ctab),                            reader_caid_fn),
@@ -1320,7 +1302,6 @@ static const struct config_list reader_opts[] =
 	DEF_OPT_INT32("card_expiredate_basemonth"     , OFS(card_expiredate_basemonth),       1),
 	DEF_OPT_INT32("card_expiredate_baseyear"      , OFS(card_expiredate_baseyear),        1997),
 	DEF_OPT_FUNC_X("ins7e"                        , OFS(ins7E),                           ins7E_fn, SIZEOF(ins7E)),
-	DEF_OPT_FUNC_X("ins42"                        , OFS(ins42),                           ins42_fn, SIZEOF(ins42)),
 	DEF_OPT_FUNC_X("ins7e11"                      , OFS(ins7E11),                         ins7E_fn, SIZEOF(ins7E11)),
 	DEF_OPT_FUNC_X("ins2e06"                      , OFS(ins2e06),                         ins7E_fn, SIZEOF(ins2e06)),
 	DEF_OPT_FUNC("k1_generic"                     , OFS(k1_generic),                      des_and_3des_key_fn),
@@ -1693,6 +1674,8 @@ void free_reader(struct s_reader *rdr)
 	ftab_clear(&rdr->cacheex.lg_only_tab);
 	ftab_clear(&rdr->cacheex.lg_only_in_tab);
 	caidvaluetab_clear(&rdr->cacheex.cacheex_nopushafter_tab);
+	caidvaluetab_clear(&rdr->cacheex.maxhop_per_caid);
+	caidvaluetab_clear(&rdr->cacheex.maxhop_lg_per_caid);
 #endif
 #endif
 	lb_destroy_stats(rdr);

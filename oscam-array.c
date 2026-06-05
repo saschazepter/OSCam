@@ -70,5 +70,8 @@ DECLARE_ARRAY_FUNCS(caidvaluetab, CAIDVALUETAB, CAIDVALUETAB_DATA, cvdata, cvnum
 DECLARE_ARRAY_FUNCS(caidtab, CAIDTAB, CAIDTAB_DATA, ctdata, ctnum); // Declare caidtab_clear(), caidtab_clone(), caidtab_add()
 DECLARE_ARRAY_FUNCS(cecspvaluetab, CECSPVALUETAB, CECSPVALUETAB_DATA, cevdata, cevnum); // Declare cecspvaluetab_clear(), cecspvaluetab_clone(), cecspvaluetab_add()
 DECLARE_ARRAY_FUNCS(cwcheckvaluetab, CWCHECKTAB, CWCHECKTAB_DATA, cwcheckdata, cwchecknum); // Declare cwcheckvaluetab_clear(), cwcheckvaluetab_clone(), cwcheckvaluetab_add()
-
+#ifdef CS_CACHEEX_AIO
+DECLARE_ARRAY_FUNCS(cacheex_nodelist, CX_NL, CX_NL_DATA, cxnldata, cxnlnum); // Declare cacheex_nodelist_clear(), cacheex_nodelist_clone(), cacheex_nodelist_add()
+DECLARE_ARRAY_FUNCS(cacheex_nodelist_caid, CX_NL_CAID, CX_NL_DATA_CAID, cxnldata, cxnlnum); // Declare cacheex_nodelist_caid_clear(), cacheex_nodelist_caid_clone(), cacheex_nodelist_caid_add()
+#endif
 #undef DECLARE_ARRAY_FUNCS

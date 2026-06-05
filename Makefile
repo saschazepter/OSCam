@@ -36,6 +36,7 @@ CONF_DIR = /usr/local/etc
 
 LIB_PTHREAD = -lpthread
 LIB_DL = -ldl
+LIB_M = -lm
 
 ifeq ($(uname_S),FreeBSD)
 	LIB_DL :=
@@ -50,7 +51,7 @@ ifeq "$(shell ./config.sh --enabled MODULE_STREAMRELAY)" "Y"
 	endif
 endif
 
-override STD_LIBS := $(LIB_PTHREAD) $(LIB_DL)
+override STD_LIBS := $(LIB_PTHREAD) $(LIB_DL) $(LIB_M)
 override STD_DEFS := -D'CS_VERSION="$(VER)"'
 override STD_DEFS += -D'CS_GIT_COMMIT="$(GIT_SHA)"'
 override STD_DEFS += -D'CS_BUILD_DATE="$(BUILD_DATE)"'

@@ -13,15 +13,30 @@ void init_hash_table(void *ht, void *ll)
 	tommy_list_init(ll);
 }
 
+void init_hash_table_matcher(void *ht)
+{
+	tommy_hashlin_init(ht);
+}
+
 void add_hash_table(void *ht, void *ht_node, void *ll, void *ll_node, void *obj, void *key, int key_len)
 {
 	tommy_hashlin_insert(ht, ht_node, obj, tommy_hash_u32(0, key, key_len));
 	tommy_list_insert_tail(ll, ll_node, obj);
 }
 
+void add_hash_table_matcher(void *ht, void *ht_node, void *obj, void *key, int key_len)
+{
+	tommy_hashlin_insert(ht, ht_node, obj, tommy_hash_u32(0,key,key_len));
+}
+
 void *find_hash_table(void *ht, void *key, int key_len, void *compare)
 {
 	return tommy_hashlin_search(ht, compare, key, tommy_hash_u32(0, key, key_len));
+}
+
+void *find_hash_table_matcher(void *ht, void *key, int key_len, void *compare, void *comp_arg)
+{
+	return tommy_hashlin_search(ht, compare, comp_arg, tommy_hash_u32(0,key,key_len));
 }
 
 void *search_remove_elem_hash_table(void *ht, void *key, int key_len, void *compare)

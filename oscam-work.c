@@ -493,7 +493,7 @@ void *work_thread(void *ptr)
 										hide_count = hide_card_to_client(cardarray[ii], cl);
 										if(hide_count)
 										{
-											cs_log_dbg(D_TRACE, "Hiding card_%d caid=%04x remoteid=%08x from %s for %d %s",
+											cs_log_dbg(D_TRACE | D_LB, "Hiding card_%d caid=%04x remoteid=%08x from %s for %d %s",
 												 uu, cardarray[ii]->caid, cardarray[ii]->remote_id, username(cl), hidetime, hidetime>1 ? "secconds" : "seccond");
 											uu += 1;
 										}
@@ -513,7 +513,7 @@ void *work_thread(void *ptr)
 										hide_count = unhide_card_to_client(cardarray[ii], cl);
 										if(hide_count)
 										{
-											cs_log_dbg(D_TRACE, "Unhiding card_%d caid=%04x remoteid=%08x for %s",
+											cs_log_dbg(D_TRACE | D_LB, "Unhiding card_%d caid=%04x remoteid=%08x for %s",
 											 uu, cardarray[ii]->caid, cardarray[ii]->remote_id, username(cl));
 											uu += 1;
 										}

@@ -14,10 +14,17 @@ void chk_cltab(char *classasc, CLASSTAB *clstab);
 void chk_port_tab(char *portasc, PTAB *ptab);
 void chk_port_camd35_tab(char *portasc, PTAB *ptab);
 void chk_ecm_whitelist(char *value, ECM_WHITELIST *ecm_whitelist);
-void chk_ecm_hdr_whitelist(char *value, ECM_HDR_WHITELIST *ecm_hdr_whitelist);
-
+void chk_ecm_hdr_whitelist(char *value, ECM_HDR_WHITELIST *ecm_hdr_whitelist
+#ifdef CS_CACHEEX_AIO
+, uint8_t no_ecm_hdr_whitelist_clear);
+#else
+);
+#endif
 void clear_sip(struct s_ip **sip);
 void clear_ptab(struct s_ptab *ptab);
 void clear_cacheextab(CECSPVALUETAB *ctab);
-
+#ifdef CS_CACHEEX_AIO
+void chk_cacheex_nodelist(char *value, CX_NL *blocklist);
+void chk_cacheex_nodelist_caid(char *value, CX_NL_CAID *nodelist);
+#endif
 #endif

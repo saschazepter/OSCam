@@ -7552,7 +7552,7 @@ void dvbapi_send_dcw(struct s_client *client, ECM_REQUEST *er)
 				i, demux[i].pidindex, er->caid, er->prid, er->pid, er->chid, er->vpid);
 		}
 
-		if(er->rc < E_NOTFOUND && cfg.dvbapi_requestmode == 1 && er->caid != 0) // FOUND
+		if(er->rc < E_NOTFOUND && (cfg.dvbapi_requestmode > 0 ) && er->caid != 0) // FOUND
 		{
 			SAFE_MUTEX_LOCK(&demux[i].answerlock); // only process one ecm answer
 			if(demux[i].ECMpids[j].checked != 4)
@@ -7583,7 +7583,10 @@ void dvbapi_send_dcw(struct s_client *client, ECM_REQUEST *er)
 								&& demux[i].demux_fd[o].pidindex == t)
 							{
 								// ecm filter belongs to lower status pid -> kill!
-								dvbapi_stop_filternum(i, o, er->msgid);
+								if (cfg.dvbapi_requestmode < 2) // stop filter for requestmode 0+1
+								{
+									dvbapi_stop_filternum(i, o, er->msgid);
+								}
 							}
 						}
 						dvbapi_edit_channel_cache(i, t, 0); // remove lower status pid from channel cache
@@ -7710,31 +7713,32 @@ void dvbapi_send_dcw(struct s_client *client, ECM_REQUEST *er)
 			int32_t found = 1; // setup for first run
 			int32_t filternum = -1;
 
-			while(found > 0) // disable all ecm + emm filters for this notfound
+			if (cfg.dvbapi_requestmode != 3) // dont disable filters in request mode 3 => request all
 			{
-				found = 0;
-
-				filternum = dvbapi_get_filternum(i, er, TYPE_ECM); // get ecm filternumber
-				if(filternum > -1) // in case valid filter found
+				while(found > 0) // disable all ecm + emm filters for this notfound
 				{
-					int32_t fd = demux[i].demux_fd[filternum].fd;
-					if(fd > 0) // in case valid fd
-					{
-						dvbapi_stop_filternum(i, filternum, er->msgid); // stop ecmfilter
-						found = 1;
-					}
-				}
-
-				if(caid_is_irdeto(er->caid)) // in case irdeto cas stop old emm filters
-				{
-					filternum = dvbapi_get_filternum(i, er, TYPE_EMM); // get emm filternumber
+					found = 0;
+					filternum = dvbapi_get_filternum(i, er, TYPE_ECM); // get ecm filternumber
 					if(filternum > -1) // in case valid filter found
 					{
 						int32_t fd = demux[i].demux_fd[filternum].fd;
 						if(fd > 0) // in case valid fd
 						{
-							dvbapi_stop_filternum(i, filternum, er->msgid); // stop emmfilter
+							dvbapi_stop_filternum(i, filternum, er->msgid); // stop ecmfilter
 							found = 1;
+						}
+					}
+					if(caid_is_irdeto(er->caid)) // in case irdeto cas stop old emm filters
+					{
+						filternum = dvbapi_get_filternum(i, er, TYPE_EMM); // get emm filternumber
+						if(filternum > -1) // in case valid filter found
+						{
+							int32_t fd = demux[i].demux_fd[filternum].fd;
+							if(fd > 0) // in case valid fd
+							{
+								dvbapi_stop_filternum(i, filternum, er->msgid); // stop emmfilter
+								found = 1;
+							}
 						}
 					}
 				}

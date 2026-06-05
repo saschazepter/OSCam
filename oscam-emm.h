@@ -6,5 +6,6 @@ void do_emm(struct s_client *client, EMM_PACKET *ep);
 int32_t reader_do_emm(struct s_reader *reader, EMM_PACKET *ep);
 void do_emm_from_file(struct s_reader *reader);
 void emm_sort_nanos(uint8_t *dest, const uint8_t *src, int32_t len);
+void saveemm(struct s_reader *aureader, EMM_PACKET *ep, const char *proceded);
 
 #endif

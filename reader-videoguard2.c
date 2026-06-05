@@ -1095,17 +1095,6 @@ static int32_t videoguard2_card_init(struct s_reader *reader, ATR *newatr)
 		}
 	}
 
-	if(reader->ins42[0x25])
-	{
-		static const uint8_t ins42[5] = { 0xD1, 0x42, 0x00, 0x00, 0x25 };
-		l = do_cmd(reader, ins42, reader->ins42, NULL, cta_res);
-		if(l < 0 || !status_ok(cta_res))
-		{
-			rdr_log(reader, "classD1 ins42: failed");
-			return ERROR;
-		}
-	}
-
 	// get PIN settings
 	static const uint8_t ins7411[5] = { 0xD3, 0x74, 0x11, 0x00, 0x00 };
 	uint8_t payload2e4[4];
@@ -1323,7 +1312,7 @@ static int32_t videoguard2_do_ecm(struct s_reader *reader, const ECM_REQUEST *er
 					if((buff_0F[1] >> 4) & 1) // case 0f_0x xx 10 xx xx xx xx
 					{
 						rdr_log(reader, "classD3 ins54: no cw --> Card needs pairing/extra data");
-						if((reader->caid == 0x98C || reader->caid == 0x98D) && (buff_0F[5] == 0)){ //case 0f_0x xx 10 xx xx xx 00
+						if((reader->caid == 0x98C || reader->caid == 0x98D || reader->caid == 0x098E) && (buff_0F[5] == 0)){ //case 0f_0x xx 10 xx xx xx 00
 							rdr_log(reader, "classD3 ins54: no cw --> unassigned Boxid");
 						}
 						test_0F = 0;
@@ -1347,7 +1336,7 @@ static int32_t videoguard2_do_ecm(struct s_reader *reader, const ECM_REQUEST *er
 						test_0F = 0;
 					}
 
-					if((reader->caid == 0x98C || reader->caid == 0x98D) && ((buff_0F[5] >> 3) & 1)) //case 0f_0x xx xx xx xx xx XX = binary xxxx1xxx
+					if((reader->caid == 0x98C || reader->caid == 0x98D || reader->caid == 0x098E) && ((buff_0F[5] >> 3) & 1)) //case 0f_0x xx xx xx xx xx XX = binary xxxx1xxx
 					{
 						rdr_log(reader, "classD3 ins54: no cw --> CW-overcrypt%s is required! (Debug-ECM-Info: 0F_06 %02X %02X %02X %02X %02X %02X)",
 								(((buff_0F[5] >> 1) & 1) ? " (and assignment)" : ""), buff_0F[0], buff_0F[1], buff_0F[2], buff_0F[3], buff_0F[4], buff_0F[5]); //case 0f_0x xx xx xx xx xx XX = binary xxxx1x?x

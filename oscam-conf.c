@@ -6,6 +6,7 @@
 #include "oscam-files.h"
 #include "oscam-garbage.h"
 #include "oscam-string.h"
+#include "locale.h"
 
 #define CONFVARWIDTH 30
 
@@ -24,6 +25,43 @@ uint32_t strToUIntVal(char *value, uint32_t defaultvalue)
 	if(cs_strlen(value) == 0) { return defaultvalue; }
 	errno = 0; // errno should be set to 0 before calling strtoul
 	uint32_t i = strtoul(value, NULL, 10);
+	return (errno == 0) ? i : defaultvalue;
+}
+
+/* Returns the default value if string length is zero, otherwise strtof is called*/
+float strToFloatVal(char *value, float defaultvalue)
+{
+	if (cs_strlen(value) == 0) { return defaultvalue; }
+	errno = 0; // errno should be set to 0 before calling strtof
+
+	struct lconv * lc;
+	lc = localeconv();
+
+	// replace ,/. with ./, => http_locale
+	char *search_decpoint;
+	char *replace_decpoint;
+
+	if (!memcmp(lc->decimal_point, ",", 1))
+	{
+		search_decpoint = ".";
+		replace_decpoint = ",";
+	}
+	else
+	{
+		search_decpoint = ",";
+		replace_decpoint = ".";
+	}
+
+	char *ptr = value;
+	ptr = strstr(ptr, search_decpoint);
+
+	while (ptr != NULL)
+	{
+		*ptr = replace_decpoint[0];
+		break;
+	}
+
+	float i = strtof(value, NULL);
 	return (errno == 0) ? i : defaultvalue;
 }
 
@@ -89,6 +127,12 @@ int config_list_parse(const struct config_list *clist, const char *token, char *
 		{
 			uint32_t tmp = strToUIntVal(value, c->def.d_uint32);
 			memcpy(var, &tmp, sizeof(uint32_t));
+			return 1;
+		}
+		case OPT_FLOAT:
+		{
+			float tmp = strToFloatVal(value, c->def.d_float);
+			memcpy(var, &tmp, sizeof(float));
 			return 1;
 		}
 		case OPT_STRING:
@@ -191,6 +235,14 @@ void config_list_save_ex(FILE *f, const struct config_list *clist, void *config_
 			memcpy(&val, var, sizeof(int32_t));
 			if(save_all || val != c->def.d_int32)
 				{ fprintf_conf(f, c->config_name, "%d\n", val); }
+			continue;
+		}
+		case OPT_FLOAT:
+		{
+			float val;
+			memcpy(&val, var, sizeof(float));
+			if(save_all || val != c->def.d_float)
+				{ fprintf_conf(f, c->config_name, "%f\n", val); }
 			continue;
 		}
 		case OPT_UINT32:
@@ -308,6 +360,11 @@ void config_list_set_defaults(const struct config_list *clist, void *config_data
 		case OPT_UINT32:
 		{
 			memcpy(var, &c->def.d_uint32, sizeof(uint32_t));
+			break;
+		}
+		case OPT_FLOAT:
+		{
+			memcpy(var, &c->def.d_float, sizeof(float));
 			break;
 		}
 		case OPT_STRING:

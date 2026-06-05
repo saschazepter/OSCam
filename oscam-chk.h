@@ -34,7 +34,9 @@ int32_t chk_caid_rdr(struct s_reader *rdr, uint16_t caid);
 int32_t chk_bcaid(ECM_REQUEST *er, CAIDTAB *ctab);
 int32_t chk_is_null_CW(uint8_t cw[]);
 int8_t is_halfCW_er(ECM_REQUEST *er);
-int8_t chk_halfCW(ECM_REQUEST *er, uint8_t *cw);
+int8_t chk_halfCW(ECM_REQUEST *er, const uint8_t *cw, size_t cw_len);
+int8_t is_fullCW_er(ECM_REQUEST *er);
+int8_t chk_fullCW(ECM_REQUEST *er, const uint8_t *cw, size_t cw_len);
 int32_t chk_is_null_nodeid(uint8_t node_id[]);
 bool check_client(struct s_client *cl);
 uint16_t caidvaluetab_get_value(CAIDVALUETAB *cv, uint16_t caid, uint16_t default_value);
@@ -46,6 +48,7 @@ int32_t chk_srvid_localgenerated_only_exception(ECM_REQUEST *er);
 bool chk_nopushafter(uint16_t caid, CAIDVALUETAB *cv, int32_t ecm_time);
 uint8_t chk_lg_only(ECM_REQUEST *er, FTAB *ftab);
 uint8_t chk_lg_only_cp(uint16_t caid, uint32_t prid, FTAB *lg_only_ftab);
+uint8_t chk_is_fakecw_entropy(uint8_t *cw);
 #endif
 int32_t is_double_check_caid(ECM_REQUEST *er, FTAB *double_check_caid);
 #endif

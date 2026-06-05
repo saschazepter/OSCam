@@ -125,6 +125,8 @@ void dvbapi_load_channel_cache(void)
 
 struct s_channel_cache *dvbapi_find_channel_cache(int32_t demux_id, int32_t pidindex, int8_t caid_and_prid_only)
 {
+	if (cfg.dvbapi_requestmode == 2 || cfg.dvbapi_requestmode == 3) return NULL; // dont use in requestmode 2 & 3
+
 	struct s_ecmpid *p = &demux[demux_id].ECMpids[pidindex];
 	struct s_channel_cache *c;
 	LL_ITER it;
@@ -163,6 +165,8 @@ struct s_channel_cache *dvbapi_find_channel_cache(int32_t demux_id, int32_t pidi
 
 int32_t dvbapi_edit_channel_cache(int32_t demux_id, int32_t pidindex, uint8_t add)
 {
+	if (cfg.dvbapi_requestmode > 1) return 0; // dont use in requestmode 2 & 3
+
 	struct s_ecmpid *p = &demux[demux_id].ECMpids[pidindex];
 	struct s_channel_cache *c;
 	LL_ITER it;

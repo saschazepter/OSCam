@@ -30,10 +30,14 @@
 #include "oscam-string.h"
 #include "oscam-time.h"
 #include "oscam-work.h"
+#include "oscam-emm.h"
 #ifdef MODULE_GBOX
 #include "module-gbox-sms.h"
 #include "module-gbox.h"
 #include "module-gbox-cards.h"
+#endif
+#ifdef CS_CACHEEX_AIO
+#include "oscam-hashtable.h"
 #endif
 
 #ifdef WEBIF_WIKI
@@ -46,6 +50,15 @@ extern uint32_t ecmcwcache_size;
 extern uint32_t cfg_sidtab_generation;
 extern int32_t exit_oscam;
 extern uint8_t cacheex_peer_id[8];
+
+#ifdef CS_CACHEEX_AIO
+extern hash_table ht_agn_cache;
+extern pthread_rwlock_t agn_cache_lock;
+extern hash_table ht_bl_cache;
+extern pthread_rwlock_t bl_cache_lock;
+extern hash_table ht_wl_cache;
+extern pthread_rwlock_t wl_cache_lock;
+#endif
 
 extern char *entitlement_type[];
 extern char *RDR_CD_TXT[];
@@ -158,6 +171,37 @@ static void tpl_add_group_limit_vars(struct templatevars *vars)
 {
 	tpl_printf(vars, TPLADD, "GROUPMAX", "%d", GROUP_BITS);
 	tpl_printf(vars, TPLADD, "GROUPMAXINPUT", "%d", webif_group_input_maxlength());
+}
+
+static bool append_service_label_dyn(char **dst, size_t *cap, const char *value)
+{
+	if(!value)
+		{ return true; }
+	const size_t value_len = cs_strlen(value);
+	const size_t add_len = value_len + 1; // comma
+	if(!*dst)
+	{
+		*cap = add_len + 1;
+		if(!cs_malloc(dst, *cap))
+			{ return false; }
+		(*dst)[0] = '\0';
+	}
+	const size_t len = cs_strlen(*dst);
+	if(len + add_len + 1 > *cap)
+	{
+		size_t newcap = *cap ? (*cap * 2) : 64;
+		while(newcap < len + add_len + 1)
+			{ newcap *= 2; }
+		if(!cs_realloc(dst, newcap))
+			{ return false; }
+		*cap = newcap;
+	}
+	int written = snprintf(*dst + len, *cap - len, "%s,", value);
+	if(written < 0)
+	{
+		(*dst)[*cap - 1] = '\0';
+	}
+	return true;
 }
 
 /* constants for menuactivating */
@@ -297,6 +341,10 @@ static void clear_account_stats(struct s_auth *account)
 	account->cwtout = 0;
 	account->emmok = 0;
 	account->emmnok = 0;
+#ifdef CS_CACHEEX_AIO
+	account->cwfoundlg = 0;
+	account->cwcachelg = 0;
+#endif
 #ifdef CW_CYCLE_CHECK
 	account->cwcycledchecked = 0;
 	account->cwcycledok = 0;
@@ -332,6 +380,28 @@ static void cacheex_clear_all_stats(void)
 		ll_clear_data(cl->ll_cacheex_stats);
 	}
 	cacheex_clear_client_stats(first_client);
+
+// #ifdef CS_CACHEEX_AIO
+// 	tommy_hashlin_foreach(&ht_agn_cache, free);
+// 	tommy_hashlin_done(&ht_agn_cache);
+// 	pthread_rwlock_destroy(&agn_cache_lock);
+
+// 	tommy_hashlin_init(&ht_agn_cache);
+// 	if (pthread_rwlock_init(&agn_cache_lock,NULL) != 0)
+// 	{
+// 		cs_log("Error creating lock agn_cache_lock!");
+// 	}
+
+// 	tommy_hashlin_foreach(&ht_bl_cache, free);
+// 	tommy_hashlin_done(&ht_bl_cache);
+// 	pthread_rwlock_destroy(&bl_cache_lock);
+
+// 	tommy_hashlin_init(&ht_bl_cache);
+// 	if (pthread_rwlock_init(&bl_cache_lock,NULL) != 0)
+// 	{
+// 		cs_log("Error creating lock bl_cache_lock!");
+// 	}
+// #endif
 }
 #endif
 
@@ -345,6 +415,10 @@ static void clear_info_clients_stats(void)
 	first_client->cwtout = 0;
 	first_client->emmok = 0;
 	first_client->emmnok = 0;
+#ifdef CS_CACHEEX_AIO
+	first_client->cwfoundlg = 0;
+	first_client->cwcachelg = 0;
+#endif
 	cacheex_clear_client_stats(first_client);
 }
 
@@ -361,7 +435,9 @@ static void clear_info_readers_stats(void)
 		rdr->webif_ecmstout = 0;
 		rdr->webif_ecmsfilteredhead = 0;
 		rdr->webif_ecmsfilteredlen = 0;
-
+#ifdef CS_CACHEEX_AIO
+		rdr->webif_ecmsoklg = 0;
+#endif
 		for(i = 0; i < 4; i++)
 		{
 			rdr->webif_emmerror[i] = 0;
@@ -391,6 +467,8 @@ static void set_ecm_info(struct templatevars * vars)
 #ifdef CS_CACHEEX_AIO
 	|| first_client->cwcacheexgotlg<0
 	|| first_client->cwcacheexpushlg<0
+	|| first_client->cwfoundlg<0
+	|| first_client->cwcachelg<0
 #endif
 #endif
 	){
@@ -421,21 +499,27 @@ static void set_ecm_info(struct templatevars * vars)
 	tpl_printf(vars, TPLADD, "TOTAL_EM", PRINTF_LOCAL_F, !emm ? emmsum : 0);
 	tpl_printf(vars, TPLADD, "TOTAL_EMOK", PRINTF_LOCAL_F, (double)first_client->emmok);
 	tpl_printf(vars, TPLADD, "TOTAL_EMNOK", PRINTF_LOCAL_F, (double)first_client->emmnok);
-	tpl_printf(vars, TPLADD, "REL_CWOK", "%.2f", (double)first_client->cwfound * 100 / ecmsum);
-	tpl_printf(vars, TPLADD, "REL_CWNOK", "%.2f", (double)first_client->cwnot * 100 / ecmsum);
+	tpl_printf(vars, TPLADD, "REL_CWOK", "%.2f", first_client->cwfound * 100.00 / ecmsum);
+	tpl_printf(vars, TPLADD, "REL_CWNOK", "%.2f", first_client->cwnot * 100.00 / ecmsum);
 	//tpl_printf(vars, TPLADD, "REL_CWIGN", "%.2f", (double)first_client->cwignored * 100 / ecmsum);
-	tpl_printf(vars, TPLADD, "REL_CWTOUT", "%.2f", (double)first_client->cwtout * 100 / ecmsum);
-	tpl_printf(vars, TPLADD, "REL_CWCACHE", "%.2f", (double)first_client->cwcache * 100 / ecmsum);
-	tpl_printf(vars, TPLADD, "REL_CWTUN", "%.2f", (double)first_client->cwtun * 100 / ecmsum);
-	tpl_printf(vars, TPLADD, "REL_CWPOS", "%.2f", (double)(first_client->cwfound + first_client->cwcache) * 100 / ecmsum);
-	tpl_printf(vars, TPLADD, "REL_CWNEG", "%.2f", (double)(first_client->cwnot + first_client->cwtout) * 100 / ecmsum);
-	tpl_printf(vars, TPLADD, "REL_EMOK", "%.2f", (double)first_client->emmok * 100 / emmsum);
-	tpl_printf(vars, TPLADD, "REL_EMNOK", "%.2f", (double)first_client->emmnok * 100 / emmsum);
-	tpl_printf(vars, TPLADD, "REL_CWPOSOK", "%.2f", (double)first_client->cwfound * 100 / ecmpos);
-	tpl_printf(vars, TPLADD, "REL_CWPOSCACHE", "%.2f", (double)first_client->cwcache * 100 / ecmpos);
-	tpl_printf(vars, TPLADD, "REL_CWNEGNOK", "%.2f", (double)first_client->cwnot * 100 / ecmneg);
+	tpl_printf(vars, TPLADD, "REL_CWTOUT", "%.2f", first_client->cwtout * 100.00 / ecmsum);
+	tpl_printf(vars, TPLADD, "REL_CWCACHE", "%.2f", first_client->cwcache * 100.00 / ecmsum);
+	tpl_printf(vars, TPLADD, "REL_CWTUN", "%.2f", first_client->cwtun * 100.00 / ecmsum);
+	tpl_printf(vars, TPLADD, "REL_CWPOS", "%.2f", (first_client->cwfound + first_client->cwcache) * 100.00 / ecmsum);
+	tpl_printf(vars, TPLADD, "REL_CWNEG", "%.2f", (first_client->cwnot + first_client->cwtout) * 100.00 / ecmsum);
+	tpl_printf(vars, TPLADD, "REL_EMOK", "%.2f", first_client->emmok * 100.00 / emmsum);
+	tpl_printf(vars, TPLADD, "REL_EMNOK", "%.2f", first_client->emmnok * 100.00 / emmsum);
+	tpl_printf(vars, TPLADD, "REL_CWPOSOK", "%.2f", first_client->cwfound * 100.00 / ecmpos);
+	tpl_printf(vars, TPLADD, "REL_CWPOSCACHE", "%.2f", first_client->cwcache * 100.00 / ecmpos);
+	tpl_printf(vars, TPLADD, "REL_CWNEGNOK", "%.2f", first_client->cwnot * 100.00 / ecmneg);
 	//tpl_printf(vars, TPLADD, "REL_CWNEGIGN", "%.2f", (double)first_client->cwignored * 100 / ecmneg);
-	tpl_printf(vars, TPLADD, "REL_CWNEGTOUT", "%.2f", (double)first_client->cwtout * 100 / ecmneg);
+	tpl_printf(vars, TPLADD, "REL_CWNEGTOUT", "%.2f", first_client->cwtout * 100.00 / ecmneg);
+#ifdef CS_CACHEEX_AIO
+	tpl_printf(vars, TPLADD, "TOTAL_CWOKLG", PRINTF_LOCAL_D, first_client->cwfoundlg);
+	tpl_printf(vars, TPLADD, "TOTAL_CWCACHELG", PRINTF_LOCAL_D, first_client->cwcachelg);
+	tpl_printf(vars, TPLADD, "REL_CWOKLG", "%.2f", first_client->cwfoundlg * 100.00 / ecmsum);
+	tpl_printf(vars, TPLADD, "REL_CWCACHELG", "%.2f", first_client->cwcachelg * 100.00 / ecmsum);
+#endif
 
 	double totalrdrneg = 0, totalrdrpos = 0;
 	double totalrdrok = 0, totalrdrnok = 0, totalrdrtout = 0;
@@ -444,7 +528,9 @@ static void set_ecm_info(struct templatevars * vars)
 	double twruk = 0, twrg = 0, twrs = 0, twruq = 0;
 	double tskuk = 0, tskg = 0, tsks = 0, tskuq = 0;
 	double tbluk = 0, tblg = 0, tbls = 0, tbluq = 0;
-
+#ifdef CS_CACHEEX_AIO
+	double totalrdroklg = 0;
+#endif
 	cs_readlock(__func__, &readerlist_lock);
 	LL_ITER itr = ll_iter_create(configured_readers);
 	struct s_reader *rdr;
@@ -476,6 +562,9 @@ static void set_ecm_info(struct templatevars * vars)
 		tbluq += rdr->webif_emmblocked[1];
 		tbls += rdr->webif_emmblocked[2];
 		tblg += rdr->webif_emmblocked[3];
+#ifdef CS_CACHEEX_AIO
+		totalrdroklg += rdr->webif_ecmsoklg;
+#endif
 	}
 	cs_readunlock(__func__, &readerlist_lock);
 
@@ -486,13 +575,13 @@ static void set_ecm_info(struct templatevars * vars)
 	tpl_printf(vars, TPLADD, "TOTAL_CWOK_READERS", PRINTF_LOCAL_F, totalrdrok);
 	tpl_printf(vars, TPLADD, "TOTAL_CWNOK_READERS", PRINTF_LOCAL_F, totalrdrnok);
 	tpl_printf(vars, TPLADD, "TOTAL_CWTOUT_READERS", PRINTF_LOCAL_F, totalrdrtout);
-	tpl_printf(vars, TPLADD, "REL_CWOK_READERS", "%.2f", ecmsum ? totalrdrok * 100 / ecmsum : 0);
-	tpl_printf(vars, TPLADD, "REL_CWNOK_READERS", "%.2f", ecmsum ? totalrdrnok * 100 / ecmsum : 0);
-	tpl_printf(vars, TPLADD, "REL_CWTOUT_READERS", "%.2f", ecmsum ? totalrdrtout * 100 / ecmsum : 0);
+	tpl_printf(vars, TPLADD, "REL_CWOK_READERS", "%.2f", ecmsum ? totalrdrok * 100.00 / ecmsum : 0);
+	tpl_printf(vars, TPLADD, "REL_CWNOK_READERS", "%.2f", ecmsum ? totalrdrnok * 100.00 / ecmsum : 0);
+	tpl_printf(vars, TPLADD, "REL_CWTOUT_READERS", "%.2f", ecmsum ? totalrdrtout * 100.00 / ecmsum : 0);
 	tpl_printf(vars, TPLADD, "TOTAL_CWPOS_READERS", PRINTF_LOCAL_F, totalrdrpos);
 	tpl_printf(vars, TPLADD, "TOTAL_CWNEG_READERS", PRINTF_LOCAL_F, totalrdrneg);
-	tpl_printf(vars, TPLADD, "REL_CWPOS_READERS", "%.2f", ecmsum ? totalrdrpos * 100 / ecmsum : 0);
-	tpl_printf(vars, TPLADD, "REL_CWNEG_READERS", "%.2f", ecmsum ? totalrdrneg * 100 / ecmsum : 0);
+	tpl_printf(vars, TPLADD, "REL_CWPOS_READERS", "%.2f", ecmsum ? totalrdrpos * 100.00 / ecmsum : 0);
+	tpl_printf(vars, TPLADD, "REL_CWNEG_READERS", "%.2f", ecmsum ? totalrdrneg * 100.00 / ecmsum : 0);
 	tpl_printf(vars, TPLADD, "TOTAL_ELENR", PRINTF_LOCAL_F, flen);
 	tpl_printf(vars, TPLADD, "TOTAL_EHEADR", PRINTF_LOCAL_F, fhead);
 	tpl_printf(vars, TPLADD, "TOTAL_SUM_ALL_READERS_ECM", PRINTF_LOCAL_F, ecmsum);
@@ -513,6 +602,10 @@ static void set_ecm_info(struct templatevars * vars)
 	tpl_printf(vars, TPLADD, "TOTAL_EMMBLOCKEDG_READERS", PRINTF_LOCAL_F, tblg);
 	tpl_printf(vars, TPLADD, "TOTAL_EMMBLOCKEDS_READERS", PRINTF_LOCAL_F, tbls);
 	tpl_printf(vars, TPLADD, "TOTAL_EMMBLOCKEDUQ_READERS", PRINTF_LOCAL_F, tbluq);
+#ifdef CS_CACHEEX_AIO
+	tpl_printf(vars, TPLADD, "TOTAL_CWOKLG_READERS", PRINTF_LOCAL_F, totalrdroklg);
+	tpl_printf(vars, TPLADD, "REL_CWOKLG_READERS", "%.2f", totalrdrok ? totalrdroklg * 100.00 / totalrdrok : 0);
+#endif
 
 	emmsum = teruk + terg + ters + teruq + twruk + twrg + twrs + twruq + tskuk + tskg + tsks + tskuq + tbluk + tblg + tbls + tbluq;
 
@@ -843,6 +936,23 @@ static char *send_oscam_config_global(struct templatevars *vars, struct uriparam
 	value = mk_t_ftab(&cfg.disablecrccws_only_for);
 	tpl_addVar(vars, TPLADD, "IGNCHKSUMONLYFORGLOBAL", value);
 	free_mk_t(value);
+#ifdef CS_CACHEEX_AIO
+	tpl_addVar(vars, TPLADD, "ENABLECRCCWSCHECKEDGLOBAL", (cfg.enablecrccws == 1) ? "checked" : "");
+
+	value = mk_t_ftab(&cfg.enablecrccws_only_for);
+	tpl_addVar(vars, TPLADD, "CHKSUMONLYFORGLOBAL", value);
+	free_mk_t(value);
+
+	tpl_addVar(vars, TPLADD, "DROPBADCWSGLOBAL", (cfg.dropbadcws == 1) ? "checked" : "");
+
+	tpl_addVar(vars, TPLADD, "ECMHEADERWHITELIST_GLOBAL", (cfg.ecm_hdr_whitelist_global == 1) ? "checked" : "");
+
+	value = mk_t_ecm_hdr_whitelist(&cfg.ecm_hdr_whitelist);
+	tpl_addVar(vars, TPLADD, "ECMHEADERWHITELIST", value);
+	free_mk_t(value);
+
+	tpl_addVar(vars, TPLADD, "CACHEEXSRCNAME", (cfg.cacheex_srcname_webif == 1) ? "checked" : "");
+#endif
 
 #ifdef CS_CACHEEX_AIO
 	tpl_addVar(vars, TPLADD, "CACHEEXSRCNAME", (cfg.cacheex_srcname_webif == 1) ? "checked" : "");
@@ -1048,6 +1158,12 @@ static char *send_oscam_config_cache(struct templatevars *vars, struct uriparams
 	char *value = NULL;
 
 #ifdef CS_CACHEEX_AIO
+	value = mk_t_caidvaluetab(&cfg.cw_min_time);
+	tpl_addVar(vars, TPLADD, "CW_MIN_TIME", value);
+	free_mk_t(value);
+
+	tpl_addVar(vars, TPLADD, "CW_MIN_TIME_FOR_PROXY", (cfg.cw_min_time_for_proxy == 1) ? "checked" : "");
+
 	value = mk_t_cacheex_cwcheck_valuetab(&cfg.cw_cache_settings);
 	tpl_addVar(vars, TPLADD, "CWCACHESETTINGS", value);
 	free_mk_t(value);
@@ -1090,6 +1206,8 @@ static char *send_oscam_config_cache(struct templatevars *vars, struct uriparams
 	tpl_addVar(vars, TPLADD, "WTTCHECKED", (cfg.wait_until_ctimeout == 1) ? "checked" : "");
 
 #ifdef CS_CACHEEX_AIO
+	tpl_addVar(vars, TPLADD, "CACHEEXCWCHECK_NOLGPRIO", (cfg.cacheex_cwcheck_disable_lg_prio == 1) ? "checked" : "");
+
 	tpl_addVar(vars, TPLADD, "CACHEEXDROPDIFFS", (cfg.cacheex_dropdiffs == 1) ? "checked" : "");
 
 	value = mk_t_group(cfg.cacheex_push_lg_groups);
@@ -1119,6 +1237,64 @@ static char *send_oscam_config_cache(struct templatevars *vars, struct uriparams
 	value = mk_t_cacheex_hitvaluetab(&cfg.cacheex_filter_caidtab_aio);
 	tpl_addVar(vars, TPLADD, "CACHEEXECMFILTERAIO", value);
 	free_mk_t(value);
+
+	tpl_addVar(vars, TPLADD, "CACHEEXBLOCKFAKECWSENTROPY", (cfg.cacheex_block_fakecws_entropy == 1) ? "checked" : "");
+
+	tpl_printf(vars, TPLADD, "CACHEEXBLOCKFAKECWSENTHALF", "%.4f", cfg.cacheex_block_fakecws_entropy_half);
+
+	tpl_printf(vars, TPLADD, "CACHEEXBLOCKFAKECWSENTFULL", "%.4f", cfg.cacheex_block_fakecws_entropy_full);
+
+	tpl_addVar(vars, TPLADD, "CACHEEXBLOCKNODE", (cfg.cacheex_block_nodes == 1) ? "checked" : "");
+
+	tpl_addVar(vars, TPLADD, "CACHEEXBLOCKNODECWBLOCK", (cfg.cacheex_block_nodes_cw_block == 1) ? "checked" : "");
+
+	tpl_addVar(vars, TPLADD, "CACHEEXBLOCKNODEANYWHERE", (cfg.cacheex_block_nodes_anywhere == 1) ? "checked" : "");
+
+	tpl_printf(vars, TPLADD, "CACHEEXBLOCKNODETIME", "%d", cfg.cacheex_block_nodes_time);
+
+	value = mk_t_cacheex_nodes_list(&cfg.cacheex_block_nodes_list);
+	tpl_addVar(vars, TPLADD, "CACHEEXBLOCKNODELIST", value);
+	free_mk_t(value);
+
+	tpl_addVar(vars, TPLADD, "CACHEEXWLNODECAID", (cfg.cacheex_wl_nodes_caid == 1) ? "checked" : "");
+
+	tpl_addVar(vars, TPLADD, "CACHEEXWLNODECAIDPRIO", (cfg.cacheex_wl_nodes_caid_prio == 1) ? "checked" : "");
+
+	value = mk_t_cacheex_nodes_caid_list(&cfg.cacheex_wl_nodes_caid_list);
+	tpl_addVar(vars, TPLADD, "CACHEEXWLNODECAIDLIST", value);
+	free_mk_t(value);
+
+	tpl_addVar(vars, TPLADD, "CACHEEXBLOCKNODECAIDANYWHERE", (cfg.cacheex_bl_nodes_caid_anywhere == 1) ? "checked" : "");
+
+	tpl_addVar(vars, TPLADD, "CACHEEXBLOCKNODECAIDAUTO", (cfg.cacheex_bl_nodes_caid_autodetect == 1) ? "checked" : "");
+
+	tpl_addVar(vars, TPLADD, "CACHEEXBLNODECAID", (cfg.cacheex_bl_nodes_caid == 1) ? "checked" : "");
+
+	value = mk_t_cacheex_nodes_caid_list(&cfg.cacheex_bl_nodes_caid_list);
+	tpl_addVar(vars, TPLADD, "CACHEEXBLNODECAIDLIST", value);
+	free_mk_t(value);
+
+	tpl_addVar(vars, TPLADD, "CACHEEXWLNODE", (cfg.cacheex_wl_nodes == 1) ? "checked" : "");
+
+	value = mk_t_cacheex_nodes_list(&cfg.cacheex_wl_nodes_list);
+	tpl_addVar(vars, TPLADD, "CACHEEXWLNODELIST", value);
+	free_mk_t(value);
+	
+	tpl_addVar(vars, TPLADD, "CXDROPBORNOTALLOW", (cfg.cacheex_drop_block_or_not_allowlisted == 1) ? "checked" : "");
+
+	tpl_addVar(vars, TPLADD, "CACHEEX_GLOBAL_MAXHOP", (cfg.cacheex_global_maxhop == 1) ? "checked" : "");
+
+	tpl_printf(vars, TPLADD, "CACHEEX_MAXHOP", "%d", cfg.cacheex_maxhop);
+
+	tpl_printf(vars, TPLADD, "CACHEEX_MAXHOP_LG", "%d", cfg.cacheex_maxhop_lg);
+
+	value = mk_t_caidvaluetab(&cfg.cacheex_maxhop_per_caid);
+	tpl_addVar(vars, TPLADD, "CACHEEX_MAXHOP_CAID", value);
+	free_mk_t(value);
+
+	value = mk_t_caidvaluetab(&cfg.cacheex_maxhop_lg_per_caid);
+	tpl_addVar(vars, TPLADD, "CACHEEX_MAXHOP_LG_CAID", value);
+	free_mk_t(value);
 #endif
 
 	if(cfg.csp_port)
@@ -1131,9 +1307,14 @@ static char *send_oscam_config_cache(struct templatevars *vars, struct uriparams
 	tpl_addVar(vars, TPLADD, "CSP_ECM_FILTER", value);
 	free_mk_t(value);
 
-	value = mk_t_cacheex_cwcheck_valuetab(&cfg.cacheex_cwcheck_tab);
-	tpl_addVar(vars, TPLADD, "CACHEEXCWCHECK", value);
-	free_mk_t(value);
+	#ifdef CS_CACHEEX_AIO
+		tpl_addVar(vars, TPLADD, "CACHEEXCHANGEDETECT", (cfg.cacheex_nodeid_change_detect == 1) ? "checked" : "");
+		tpl_printf(vars, TPLADD, "CACHEEXCHANGETIME", "%d", cfg.cacheex_nodeid_check_time);
+		tpl_printf(vars, TPLADD, "CACHEEXDISPLAYTIME", "%d", cfg.cacheex_nodeid_display_time);
+	#endif
+		value = mk_t_cacheex_cwcheck_valuetab(&cfg.cacheex_cwcheck_tab);
+		tpl_addVar(vars, TPLADD, "CACHEEXCWCHECK", value);
+		free_mk_t(value);
 
 	tpl_addVar(vars, TPLADD, "ARCHECKED", (cfg.csp.allow_request == 1) ? "checked" : "");
 	tpl_addVar(vars, TPLADD, "ARFCHECKED", (cfg.csp.allow_reforward == 1) ? "checked" : "");
@@ -2000,6 +2181,12 @@ static char *send_oscam_reader(struct templatevars *vars, struct uriparams *para
 
 	tpl_addVar(vars, TPLADD, "READERACTIONCOLS", config_enabled(WITH_LB) ? "6" : "5");
 
+#ifdef CS_CACHEEX_AIO
+	if(strcmp(getParam(params, "action"), "resetallcacheexstats") == 0 && !webif_deny_readonly(vars))
+	{
+		cacheex_clear_all_stats();
+	}
+#endif
 	if(strcmp(getParam(params, "action"), "resetuserstats") == 0 && !webif_deny_readonly(vars))
 	{
 		clear_info_clients_stats();
@@ -2220,6 +2407,7 @@ static char *send_oscam_reader(struct templatevars *vars, struct uriparams *para
 				{
 					tpl_addVar(vars, TPLADD, "CLIENTPROTOSORT", proto);
 					tpl_addVar(vars, TPLADD, "CLIENTPROTO", proto);
+					tpl_addVar(vars, TPLADD, "CLIENTPROTOTITLE", "");
 					if(cfg.http_showpicons)
 					{
 						char picon_name[32];
@@ -2442,7 +2630,11 @@ static char *send_oscam_reader(struct templatevars *vars, struct uriparams *para
 				}
 			}
 #ifdef CS_CACHEEX_AIO
+#if defined(MODULE_CAMD35) || defined (MODULE_CAMD35_TCP)
+			if(rdr->cacheex.feature_bitfield || (cl && cl->c35_extmode > 1))
+#else
 			if(rdr->cacheex.feature_bitfield)
+#endif
 			{
 				free(new_proto);
 			}
@@ -2457,6 +2649,9 @@ static char *send_oscam_reader(struct templatevars *vars, struct uriparams *para
 
 	//CM info
 	tpl_addVar(vars, TPLADD, "DISPLAYUSERINFO", "hidden"); // no userinfo in readers
+#ifdef CS_CACHEEX_AIO
+	tpl_addVar(vars, TPLADD, "DISPLAYUSERINFOAIO", "hidden"); // no userinfo in readers
+#endif
 	set_ecm_info(vars);
 
 	if(!apicall)
@@ -2557,25 +2752,29 @@ static char *send_oscam_reader_config(struct templatevars *vars, struct uriparam
 				{ return NULL; }
 			//if (is_network_reader(rdr))
 			//  inactivate_reader(rdr); //Stop reader before reinitialization
-			char servicelabels[1024] = "";
-			char servicelabelslb[1024] = "";
+			char *servicelabels = NULL;
+			char *servicelabelslb = NULL;
+			size_t servicelabels_cap = 0;
+			size_t servicelabelslb_cap = 0;
 
 			for(i = 0; i < (*params).paramcount; ++i)
 			{
 				if((strcmp((*params).params[i], "reader")) && (strcmp((*params).params[i], "action")))
 				{
 					if(!strcmp((*params).params[i], "services"))
-						{ snprintf(servicelabels + cs_strlen(servicelabels), sizeof(servicelabels) - cs_strlen(servicelabels), "%s,", (*params).values[i]); }
+						{ append_service_label_dyn(&servicelabels, &servicelabels_cap, (*params).values[i]); }
 					else if(!strcmp((*params).params[i], "lb_whitelist_services"))
-						{ snprintf(servicelabelslb + cs_strlen(servicelabelslb), sizeof(servicelabelslb) - cs_strlen(servicelabelslb), "%s,", (*params).values[i]); }
+						{ append_service_label_dyn(&servicelabelslb, &servicelabelslb_cap, (*params).values[i]); }
 					else
 						/*if(cs_strlen((*params).values[i]) > 0)*/
 						{ chk_reader((*params).params[i], (*params).values[i], rdr); }
 				}
 				//printf("param %s value %s\n",(*params).params[i], (*params).values[i]);
 			}
-			chk_reader("services", servicelabels, rdr);
-			chk_reader("lb_whitelist_services", servicelabelslb, rdr);
+			chk_reader("services", servicelabels ? servicelabels : "", rdr);
+			chk_reader("lb_whitelist_services", servicelabelslb ? servicelabelslb : "", rdr);
+			NULLFREE(servicelabels);
+			NULLFREE(servicelabelslb);
 
 			if(is_network_reader(rdr))    //physical readers make trouble if re-started
 			{
@@ -2723,6 +2922,16 @@ static char *send_oscam_reader_config(struct templatevars *vars, struct uriparam
 	tpl_printf(vars, TPLADD, "CACHEEX_MAXHOP", "%d", rdr->cacheex.maxhop);
 #ifdef CS_CACHEEX_AIO
 	tpl_printf(vars, TPLADD, "CACHEEX_MAXHOP_LG", "%d", rdr->cacheex.maxhop_lg);
+
+	value = mk_t_caidvaluetab(&rdr->cacheex.maxhop_per_caid);
+	tpl_addVar(vars, TPLADD, "CACHEEX_MAXHOP_CAID", value);
+	free_mk_t(value);
+
+	value = mk_t_caidvaluetab(&rdr->cacheex.maxhop_lg_per_caid);
+	tpl_addVar(vars, TPLADD, "CACHEEX_MAXHOP_LG_CAID", value);
+	free_mk_t(value);
+
+	tpl_printf(vars, TPLADD, "CACHEEX_MULTIPLIER", "%d", rdr->cacheex.cw_multiplier);
 #endif
 	value = mk_t_cacheex_hitvaluetab(&rdr->cacheex.filter_caidtab);
 	//if (cs_strlen(value) > 0)
@@ -2738,6 +2947,7 @@ static char *send_oscam_reader_config(struct templatevars *vars, struct uriparam
 	tpl_addVar(vars, TPLADD, "BLOCKFAKECWSCHECKED", (rdr->cacheex.block_fakecws == 1) ? "checked" : "");
 #ifdef CS_CACHEEX_AIO
 	tpl_addVar(vars, TPLADD, "USECWCHECKFORPUSHCHECKED", (rdr->cacheex.cw_check_for_push == 1) ? "checked" : "");
+	tpl_addVar(vars, TPLADD, "USECWCHECKFORPUSHDISLGCHECKED", (rdr->cacheex.cw_check_for_push_disable_lg_passthrough == 1) ? "checked" : "");
 	tpl_addVar(vars, TPLADD, "LGONLYREMOTESETTINGSCHECKED", (rdr->cacheex.lg_only_remote_settings == 1) ? "checked" : "");
 	tpl_addVar(vars, TPLADD, "LOCALGENERATEDONLYCHECKED", (rdr->cacheex.localgenerated_only == 1) ? "checked" : "");
 
@@ -2756,6 +2966,8 @@ static char *send_oscam_reader_config(struct templatevars *vars, struct uriparam
 	value = mk_t_caidvaluetab(&rdr->cacheex.cacheex_nopushafter_tab);
 	tpl_addVar(vars, TPLADD, "CACHEEXNOPUSHAFTER", value);
 	free_mk_t(value);
+
+	tpl_addVar(vars, TPLADD, "CACHEEXSTATS", (rdr->cacheex.enable_stats == 1) ? "checked" : "");
 #endif
 #endif
 
@@ -3000,11 +3212,6 @@ static char *send_oscam_reader_config(struct templatevars *vars, struct uriparam
 	if(rdr->ins7E[0x1A])
 	{
 		for(i = 0; i < 26 ; i++) { tpl_printf(vars, TPLAPPEND, "INS7E", "%02X", rdr->ins7E[i]); }
-	}
-	// ins42
-	if(rdr->ins42[0x25])
-	{
-		for(i = 0; i < 37 ; i++) { tpl_printf(vars, TPLAPPEND, "INS42", "%02X", rdr->ins42[i]); }
 	}
 
 	// ins7E11
@@ -3898,7 +4105,8 @@ static char *send_oscam_user_config_edit(struct templatevars *vars, struct uripa
 		}
 		else
 		{
-			char servicelabels[1024] = "";
+			char *servicelabels = NULL;
+			size_t servicelabels_cap = 0;
 
 			for(i = 0; i < (*params).paramcount; i++)
 			{
@@ -3909,12 +4117,13 @@ static char *send_oscam_user_config_edit(struct templatevars *vars, struct uripa
 				{
 
 					if(!strcmp((*params).params[i], "services"))
-						{ snprintf(servicelabels + cs_strlen(servicelabels), sizeof(servicelabels) - cs_strlen(servicelabels), "%s,", (*params).values[i]); }
+						{ append_service_label_dyn(&servicelabels, &servicelabels_cap, (*params).values[i]); }
 					else
 						{ chk_account((*params).params[i], (*params).values[i], account); }
 				}
 			}
-			chk_account("services", servicelabels, account);
+			chk_account("services", servicelabels ? servicelabels : "", account);
+			NULLFREE(servicelabels);
 
 			refresh_oscam(REFR_CLIENTS);
 
@@ -4131,6 +4340,15 @@ static char *send_oscam_user_config_edit(struct templatevars *vars, struct uripa
 	tpl_printf(vars, TPLADD, "CACHEEX_MAXHOP", "%d", account->cacheex.maxhop);
 #ifdef CS_CACHEEX_AIO
 	tpl_printf(vars, TPLADD, "CACHEEX_MAXHOP_LG", "%d", account->cacheex.maxhop_lg);
+	tpl_printf(vars, TPLADD, "CACHEEX_MULTIPLIER", "%d", account->cacheex.cw_multiplier);
+
+	// cw_min_time
+	value = mk_t_caidvaluetab(&account->cw_min_time);
+	tpl_addVar(vars, TPLADD, "CW_MIN_TIME", value);
+	free_mk_t(value);
+
+	tpl_addVar(vars, TPLADD, "CW_MIN_TIME_FOR_PROXY", (account->cw_min_time_for_proxy == 1) ? "checked" : "");
+	tpl_addVar(vars, TPLADD, "CACHE_MATCH_ENABLE", (account->cache_match_enable == 1) ? "checked" : "");
 #endif
 
 	value = mk_t_cacheex_hitvaluetab(&account->cacheex.filter_caidtab);
@@ -4147,6 +4365,7 @@ static char *send_oscam_user_config_edit(struct templatevars *vars, struct uripa
 	tpl_addVar(vars, TPLADD, "BLOCKFAKECWSCHECKED", (account->cacheex.block_fakecws == 1) ? "checked" : "");
 #ifdef CS_CACHEEX_AIO
 	tpl_addVar(vars, TPLADD, "USECWCHECKFORPUSHCHECKED", (account->cacheex.cw_check_for_push == 1) ? "checked" : "");
+	tpl_addVar(vars, TPLADD, "USECWCHECKFORPUSHDISLGCHECKED", (account->cacheex.cw_check_for_push_disable_lg_passthrough == 1) ? "checked" : "");
 	tpl_addVar(vars, TPLADD, "LGONLYREMOTESETTINGSCHECKED", (account->cacheex.lg_only_remote_settings == 1) ? "checked" : "");
 	tpl_addVar(vars, TPLADD, "LOCALGENERATEDONLYCHECKED", (account->cacheex.localgenerated_only == 1) ? "checked" : "");
 
@@ -4165,6 +4384,8 @@ static char *send_oscam_user_config_edit(struct templatevars *vars, struct uripa
 	value = mk_t_caidvaluetab(&account->cacheex.cacheex_nopushafter_tab);
 	tpl_addVar(vars, TPLADD, "CACHEEXNOPUSHAFTER", value);
 	free_mk_t(value);
+
+	tpl_addVar(vars, TPLADD, "CACHEEXSTATS", (account->cacheex.enable_stats == 1) ? "checked" : "");
 #endif
 	tpl_addVar(vars, TPLADD, "NWTCHECKED", (account->no_wait_time == 1) ? "checked" : "");
 	tpl_addVar(vars, TPLADD, "DISABLECRCCEX4USER", (account->disablecrccacheex == 1) ? "checked" : "");
@@ -4774,6 +4995,12 @@ static char *send_oscam_user_config(struct templatevars *vars, struct uriparams 
 	{
 		tpl_addVar(vars, TPLAPPEND, "NEWUSERFORM", tpl_getTpl(vars, "ADDNEWUSER"));
 	}
+#ifdef CS_CACHEEX_AIO
+	if(strcmp(getParam(params, "action"), "resetallcacheexstats") == 0)
+	{
+		cacheex_clear_all_stats();
+	}
+#endif
 
 	/* List accounts*/
 	char *status, *expired, *classname, *lastchan;
@@ -5028,8 +5255,36 @@ static char *send_oscam_user_config(struct templatevars *vars, struct uriparams 
 
 		tpl_addVar(vars, TPLADD, "EXPIREVIEW", expdate_set ? "" : "exp");
 		tpl_addVar(vars, TPLADD, "GRPVIEW", grp_set ? "" : "grp");
+
+		if (!account->aureader_list->count)
+		{
+			tpl_addVar(vars, TPLADD, "CLIENTCAUHTTP", "OFF");
+		}
+		else
+		{
+			tpl_addVar(vars, TPLADD, "CLIENTCAUHTTP", !apicall?"<A HREF=\"#\" CLASS=\"tooltip\">ON":"");
+			tpl_addVar(vars, TPLAPPEND, "CLIENTCAUHTTP", !apicall?"<SPAN>":"");
+
+			struct s_reader *rdr;
+			LL_ITER itr = ll_iter_create(account->aureader_list);
+			while((rdr = ll_iter_next(&itr)))
+			{
+				if(rdr->audisabled)
+				{ tpl_printf(vars, TPLAPPEND, "CLIENTCAUHTTP", "(%s)<BR>", xml_encode(vars, rdr->label)); }
+				else
+				{ tpl_printf(vars, TPLAPPEND, "CLIENTCAUHTTP", "%s<BR>", xml_encode(vars, rdr->label)); }
+			}
+
+			tpl_addVar(vars, TPLAPPEND, "CLIENTCAUHTTP", !apicall?"</SPAN></A>":"");
+		}
+
 #ifdef CS_ANTICASC
 		tpl_addVar(vars, TPLADD, "ANTICASCVIEW", cfg.ac_enabled ? "" : "acas");
+#endif
+#ifdef CS_CACHEEX_AIO
+		tpl_printf(vars, TPLADD, "CWOKLG", PRINTF_LOCAL_D, account->cwfoundlg);
+		tpl_printf(vars, TPLADD, "CWCACHELG", PRINTF_LOCAL_D, account->cwcachelg);
+		tpl_printf(vars, TPLADD, "CWOKALL", PRINTF_LOCAL_D, account->cwfound + account->cwcache);
 #endif
 		tpl_printf(vars, TPLADD, "CWOK", PRINTF_LOCAL_D, account->cwfound);
 		tpl_printf(vars, TPLADD, "CWNOK", PRINTF_LOCAL_D, account->cwnot);
@@ -5157,13 +5412,20 @@ static char *send_oscam_user_config(struct templatevars *vars, struct uriparams 
 
 		// append row to table template
 		if(!apicall)
+#ifdef CS_CACHEEX_AIO
+			{ tpl_addVar(vars, TPLAPPEND, "USERCONFIGS", tpl_getTpl(vars, "USERCONFIGLISTAIOBIT")); }
+#else
 			{ tpl_addVar(vars, TPLAPPEND, "USERCONFIGS", tpl_getTpl(vars, "USERCONFIGLISTBIT")); }
+#endif
 		else if(!filter || strcmp(filter, account->usr) == 0 || strcmp(filter, "all") == 0 || cs_strlen(filter) == 0)
 		{
 			if(apicall == 1){
 				tpl_addVar(vars, TPLAPPEND, "APIUSERCONFIGS", tpl_getTpl(vars, "APIUSERCONFIGLISTBIT"));
 			} else if (apicall == 2){
 				tpl_printf(vars, TPLADD, "JSONDELIMITER", "%s", (clientcount > 0)?",":"");
+#ifdef CS_CACHEEX_AIO
+				tpl_addVar(vars, TPLADD, "JSONUSERAIOBIT", tpl_getTpl(vars, "JSONUSERAIOBIT"));
+#endif
 				tpl_addVar(vars, TPLAPPEND, "APIUSERCONFIGS", tpl_getTpl(vars, "JSONUSERBIT"));
 			}
 			++clientcount;
@@ -5182,7 +5444,11 @@ static char *send_oscam_user_config(struct templatevars *vars, struct uriparams 
 	set_ecm_info(vars);
 
 	if(!apicall)
+#ifdef CS_CACHEEX_AIO
+		{ return tpl_getTpl(vars, "USERCONFIGLISTAIO"); }
+#else
 		{ return tpl_getTpl(vars, "USERCONFIGLIST"); }
+#endif
 	else
 		{ return tpl_getTpl(vars, (apicall==1)?"APIUSERCONFIGLIST":"JSONUSER"); }
 }
@@ -5322,23 +5588,23 @@ static void print_cards(struct templatevars *vars, struct uriparams *params, str
 			}
 
 			LL_ITER nit = ll_iter_create(card->remote_nodes);
-			uint8_t *node;
+			uint8_t *cnode;
 
 			nodecount = 0;
 			if(!apicall) { tpl_addVar(vars, TPLADD, "NODES", ""); }
 			else { tpl_addVar(vars, TPLADD, "NODELIST", ""); }
 
-			while((node = ll_iter_next(&nit)))
+			while((cnode = ll_iter_next(&nit)))
 			{
 
 				if(!apicall)
 				{
 					tpl_printf(vars, TPLAPPEND, "NODES", "%02X%02X%02X%02X%02X%02X%02X%02X<BR>\n",
-							node[0], node[1], node[2], node[3], node[4], node[5], node[6], node[7]);
+							cnode[0], cnode[1], cnode[2], cnode[3], cnode[4], cnode[5], cnode[6], cnode[7]);
 				}
 				else
 				{
-					tpl_printf(vars, TPLADD, "APINODE", "%02X%02X%02X%02X%02X%02X%02X%02X", node[0], node[1], node[2], node[3], node[4], node[5], node[6], node[7]);
+					tpl_printf(vars, TPLADD, "APINODE", "%02X%02X%02X%02X%02X%02X%02X%02X", cnode[0], cnode[1], cnode[2], cnode[3], cnode[4], cnode[5], cnode[6], cnode[7]);
 					tpl_printf(vars, TPLADD, "APINODENUMBER", "%d", nodecount);
 					tpl_addVar(vars, TPLAPPEND, "NODELIST", tpl_getTpl(vars, "APICCCAMCARDNODEBIT"));
 				}
@@ -5809,7 +6075,12 @@ static char *send_oscam_status(struct templatevars * vars, struct uriparams * pa
 			}
 		}
 	}
-
+#ifdef CS_CACHEEX_AIO
+	if(strcmp(getParam(params, "action"), "resetallcacheexstats") == 0 && !webif_deny_readonly(vars))
+	{
+		cacheex_clear_all_stats();
+	}
+#endif
 	if(strcmp(getParam(params, "action"), "resetuserstats") == 0 && !webif_deny_readonly(vars))
 	{
 		clear_info_clients_stats();
@@ -6769,21 +7040,27 @@ static char *send_oscam_status(struct templatevars * vars, struct uriparams * pa
 	char *getting = "<IMG SRC=\"image?i=ICARRL\" ALT=\"Getting\">";
 	char *pushing = "<IMG SRC=\"image?i=ICARRR\" ALT=\"Pushing\">";
 
-	float cachesum = first_client ? first_client->cwcacheexgot : 1;
-	if(cachesum < 1)
-	{
-		cachesum = 1;
-	}
-	tpl_printf(vars, TPLADD, "TOTAL_CACHEXPUSH", "%d", first_client ? first_client->cwcacheexpush : 0);
+	int32_t cachex_push = first_client ? first_client->cwcacheexpush : 0;
+	int32_t cachex_got = first_client ? first_client->cwcacheexgot : 0;
+	int32_t cachex_hit = first_client ? first_client->cwcacheexhit : 0;
+	int32_t cachex_push_lg = first_client ? first_client->cwcacheexpushlg : 0;
+	int32_t cachex_got_lg = first_client ? first_client->cwcacheexgotlg : 0;
+
+	tpl_printf(vars, TPLADD, "TOTAL_CACHEXPUSH", PRINTF_LOCAL_D, cachex_push);
 	tpl_addVar(vars, TPLADD, "TOTAL_CACHEXPUSH_IMG", pushing);
-	tpl_printf(vars, TPLADD, "TOTAL_CACHEXGOT", "%d", first_client ? first_client->cwcacheexgot : 0);
+	tpl_printf(vars, TPLADD, "TOTAL_CACHEXGOT", PRINTF_LOCAL_D, cachex_got);
 	tpl_addVar(vars, TPLADD, "TOTAL_CACHEXGOT_IMG", getting);
-	tpl_printf(vars, TPLADD, "TOTAL_CACHEXHIT", "%d", first_client ? first_client->cwcacheexhit : 0);
-	tpl_printf(vars, TPLADD, "TOTAL_CACHESIZE", "%d", cache_size());
+	tpl_printf(vars, TPLADD, "TOTAL_CACHEXHIT", PRINTF_LOCAL_D, cachex_hit);
+	tpl_printf(vars, TPLADD, "TOTAL_CACHESIZE", PRINTF_LOCAL_D, cache_size());
 #ifdef CS_CACHEEX_AIO
-	tpl_printf(vars, TPLADD, "TOTAL_CACHESIZE_LG", "%d", cache_size_lg());
+	tpl_printf(vars, TPLADD, "TOTAL_CACHESIZE_LG", PRINTF_LOCAL_D, cache_size_lg());
+	tpl_printf(vars, TPLADD, "TOTAL_CACHEXPUSHLG", PRINTF_LOCAL_D, cachex_push_lg);
+	tpl_printf(vars, TPLADD, "TOTAL_CACHEXGOTLG", PRINTF_LOCAL_D, cachex_got_lg);
+	tpl_printf(vars, TPLADD, "REL_CACHEXPUSHLG", "%.2f", cachex_push ? (cachex_push_lg * 100.00 / cachex_push) : 0.0);
+	tpl_printf(vars, TPLADD, "REL_CACHEXGOTLG", "%.2f", cachex_got ? (cachex_got_lg * 100.00 / cachex_got) : 0.0);
+	tpl_printf(vars, TPLADD, "BLOCKLIST_SIZE", PRINTF_LOCAL_D, blocklist_size());
 #endif
-	tpl_printf(vars, TPLADD, "REL_CACHEXHIT", "%.2f", (first_client ? first_client->cwcacheexhit : 0) * 100 / cachesum);
+	tpl_printf(vars, TPLADD, "REL_CACHEXHIT", "%.2f", cachex_got ? (cachex_hit * 100.00 / cachex_got) : 0.0);
 	tpl_addVar(vars, TPLADD, "CACHEEXSTATS", tpl_getTpl(vars, "STATUSCACHEX"));
 #endif
 	//User info
@@ -6894,10 +7171,38 @@ static char *send_oscam_status(struct templatevars * vars, struct uriparams * pa
 
 	tpl_addVar(vars, TPLADD, "DISPLAYSYSINFO", cfg.http_showmeminfo ? "visible" : "hidden");
 	tpl_addVar(vars, TPLADD, "DISPLAYUSERINFO", cfg.http_showuserinfo ? "visible" : "hidden");
+	tpl_addVar(vars, TPLADD, "DISPLAYUSERINFOAIO", cfg.http_showuserinfo ? "visible" : "hidden");
 	tpl_addVar(vars, TPLADD, "DISPLAYREADERINFO", cfg.http_showreaderinfo ? "visible" : "hidden");
+	tpl_addVar(vars, TPLADD, "DISPLAYREADERINFOAIO", cfg.http_showreaderinfo ? "visible" : "hidden");
 	tpl_addVar(vars, TPLADD, "DISPLAYLOADINFO", cfg.http_showloadinfo ?"visible" : "hidden");
 	tpl_addVar(vars, TPLADD, "DISPLAYECMINFO", cfg.http_showecminfo ? "visible" : "hidden");
+	tpl_addVar(vars, TPLADD, "DISPLAYECMINFOAIO", cfg.http_showecminfo ? "visible" : "hidden");
 	tpl_addVar(vars, TPLADD, "DISPLAYECMINFO_READERS", cfg.http_showecminfo ? "visible" : "hidden");
+	tpl_addVar(vars, TPLADD, "DISPLAYECMINFOAIO_READERS", cfg.http_showecminfo ? "visible" : "hidden");
+
+#ifdef CS_CACHEEX_AIO
+	// status change InfoStat for AIO
+	tpl_addVar(vars, TPLADD, "DISPLAYREADERINFO", "hidden");
+	tpl_addVar(vars, TPLADD, "DISPLAYUSERINFO", "hidden");
+	tpl_addVar(vars, TPLADD, "DISPLAYECMINFO", "hidden");
+	tpl_addVar(vars, TPLADD, "DISPLAYECMINFO_READERS", "hidden");
+
+	if(cfg.http_showuserinfo == 1)
+	{
+		tpl_addVar(vars, TPLADD, "DISPLAYUSERINFOAIO", "visible");
+	}
+
+	if(cfg.http_showecminfo == 1)
+	{
+		tpl_addVar(vars, TPLADD, "DISPLAYECMINFOAIO", "visible");
+		tpl_addVar(vars, TPLADD, "DISPLAYECMINFOAIO_READERS", "visible");
+	}
+
+	if(cfg.http_showreaderinfo == 1)
+	{
+		tpl_addVar(vars, TPLADD, "DISPLAYREADERINFOAIO", "visible");
+	}
+#endif
 
 	if(cfg.http_showcacheexinfo == 1 && config_enabled(CS_CACHEEX))
 	{
@@ -7073,6 +7378,7 @@ static char *send_oscam_services_edit(struct templatevars * vars, struct uripara
 		tpl_addVar(vars, TPLADD, "DCRCCHECKED", (sidtab->disablecrccws_only_for_exception == 1) ? "checked" : "" );
 		tpl_addVar(vars, TPLADD, "NWCHECKED", (sidtab->no_wait_time == 1) ? "checked" : "" );
 		tpl_addVar(vars, TPLADD, "LGOECHECKED", (sidtab->lg_only_exception == 1) ? "checked" : "" );
+		tpl_printf(vars, TPLADD, "SRVIDCOUNT", "%i" ,sidtab->num_srvid);
 #endif
 		for(i = 0; i < sidtab->num_caid; i++)
 		{
@@ -7215,7 +7521,7 @@ static char *send_oscam_services(struct templatevars * vars, struct uriparams * 
 		else
 		{
 			tpl_addVar(vars, TPLADD, "SIDCLASS", "");
-			tpl_printf(vars, TPLADD, "SID", "<A HREF=\"services.html?service=%s&amp;action=list\">Show Services</A>", urlencode(vars, sidtab->label));
+			tpl_printf(vars, TPLADD, "SID", "<A HREF=\"services.html?service=%s&amp;action=list\">[%03i] Show Services</A>", urlencode(vars, sidtab->label), counter+1);
 		}
 		tpl_addVar(vars, TPLADD, "LABELENC", urlencode(vars, sidtab->label));
 		tpl_addVar(vars, TPLADD, "LABEL", xml_encode(vars, sidtab->label));
@@ -8077,6 +8383,7 @@ static bool send_EMM(struct s_reader * rdr, uint16_t caid, const struct s_cardsy
 
 			cs_log_dbg(D_EMM, "emm is being sent to reader %s.", rdr->label);
 			add_job(rdr->client, ACTION_READER_EMM, emm_pack, sizeof(EMM_PACKET));
+			saveemm(rdr, emm_pack, "written");
 			return true;
 		}
 	}
@@ -8414,7 +8721,7 @@ static char *send_oscam_EMM(struct templatevars * vars, struct uriparams * param
 #ifdef CS_CACHEEX
 static uint64_t get_cacheex_node(struct s_client * cl)
 {
-	uint64_t node = 0x00;
+	uint64_t nodeid = 0x00;
 #if defined(MODULE_CCCAM) || defined(MODULE_CAMD35) || defined(MODULE_CAMD35_TCP)
 	struct s_module *module = (cl->reader ? &cl->reader->ph : get_module(cl));
 #endif
@@ -8422,28 +8729,49 @@ static uint64_t get_cacheex_node(struct s_client * cl)
 	if(module->num == R_CCCAM && cl->cc)
 	{
 		struct cc_data *cc = cl->cc;
-		memcpy(&node, cc->peer_node_id, 8);
+		memcpy(&nodeid, cc->peer_node_id, 8);
 	}
 	else
 #endif
 #ifdef MODULE_CAMD35
 		if(module->num == R_CAMD35)
 		{
-			memcpy(&node, cl->ncd_skey, 8);
+			memcpy(&nodeid, cl->ncd_skey, 8);
 		}
 		else
 #endif
 #ifdef MODULE_CAMD35_TCP
 			if(module->num == R_CS378X)
 			{
-				memcpy(&node, cl->ncd_skey, 8);
+				memcpy(&nodeid, cl->ncd_skey, 8);
 			}
 			else
 #endif
 				{}
-	return node;
+	return nodeid;
 }
 
+#ifdef CS_CACHEEX_AIO
+static bool cacheex_nodeid_change_detected(const struct s_client *cl)
+{
+	if (!cl)
+		{ return false; }
+	if (cl->cxnodeid_changer_detected)
+		{ return true; }
+	return false;
+}
+
+static void cacheex_reset_nodeid_changes(void)
+{
+	struct s_client *cl;
+	for (cl = first_client; cl; cl = cl->next)
+	{
+		SAFE_MUTEX_LOCK(&cl->thread_lock);
+		cl->cxnodeid_changer_detected = 0;
+		SAFE_MUTEX_UNLOCK(&cl->thread_lock);
+	}
+}
+#endif
 
 static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * params, int8_t apicall)
 {
@@ -8473,6 +8801,12 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 		{
 			cacheex_clear_all_stats();
 		}
+		#ifdef CS_CACHEEX_AIO
+		if(strcmp(getParam(params, "action"), "resetnodeidchanges") == 0)
+		{
+			cacheex_reset_nodeid_changes();
+		}
+		#endif
 	}
 
 	tpl_printf(vars, TPLADD, "OWN_CACHEEX_NODEID", "%" PRIu64 "X", cacheex_node_id(cacheex_peer_id));
@@ -8528,18 +8862,43 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 				{ tpl_addVar(vars, TPLADD, "IP", "camd.socket"); }
 			else
 				{ tpl_addVar(vars, TPLADD, "IP", ""); }
+#ifdef CS_CACHEEX_AIO
+			if (cacheex_nodeid_change_detected(cl))
+			{
+				tpl_printf(vars, TPLADD, "NODE", "<span style='color:red;'>%" PRIu64 "X</span>", get_cacheex_node(cl));
+			}
+			else
+			{
+#endif
 			tpl_printf(vars, TPLADD, "NODE", "%" PRIu64 "X", get_cacheex_node(cl));
+#ifdef CS_CACHEEX_AIO
+			}
+#endif
 			tpl_addVar(vars, TPLADD, "LEVEL", level[cl->account->cacheex.mode]);
-			tpl_printf(vars, TPLADD, "PUSH", "%d", cl->account->cwcacheexpush);
-			tpl_printf(vars, TPLADD, "GOT", "%d", cl->account->cwcacheexgot);
+			tpl_printf(vars, TPLADD, "PUSH", PRINTF_LOCAL_D, cl->account->cwcacheexpush);
+			tpl_printf(vars, TPLADD, "GOT", PRINTF_LOCAL_D, cl->account->cwcacheexgot);
 			tpl_printf(vars, TPLADD, "CWCINFO", "%d", cl->account->cwc_info);
 			tpl_printf(vars, TPLADD, "HIT", "%d", cl->account->cwcacheexhit);
 			tpl_printf(vars, TPLADD, "ERR", "%d", cl->account->cwcacheexerr);
 			tpl_printf(vars, TPLADD, "ERRCW", "%d", cl->account->cwcacheexerrcw);
 #ifdef CS_CACHEEX_AIO
-			tpl_printf(vars, TPLADD, "GOTLG", "%d", cl->account->cwcacheexgotlg);
-			tpl_printf(vars, TPLADD, "PUSHLG", "%d", cl->account->cwcacheexpushlg);
-			tpl_printf(vars, TPLADD, "REL_CACHEXHITGOT", "%.2f", (double)(cl->account->cwcacheexhit ? (double)cl->account->cwcacheexhit : 0) * 100 / (double)(cl->account->cwcacheexgot ? cl->account->cwcacheexgot : 1));
+			tpl_printf(vars, TPLADD, "REL_GOT", "%.2f", (cl->account->cwcacheexgot ? cl->account->cwcacheexgot : 0) * 100.00 / (first_client->cwcacheexgot ? first_client->cwcacheexgot : 1));
+			tpl_printf(vars, TPLADD, "REL_GOTLG", "%.2f", (cl->account->cwcacheexgotlg ? cl->account->cwcacheexgotlg : 0) * 100.00 / (first_client->cwcacheexgotlg ? first_client->cwcacheexgotlg : 1));
+			tpl_printf(vars, TPLADD, "REL_PUSH", "%.2f", (cl->account->cwcacheexpushlg ? cl->account->cwcacheexpushlg : 0) * 100.00 / (first_client->cwcacheexpush ? first_client->cwcacheexpush : 1));
+			tpl_printf(vars, TPLADD, "REL_PUSHLG", "%.2f", (cl->account->cwcacheexpushlg ? cl->account->cwcacheexpushlg : 0) * 100.00 / (first_client->cwcacheexpushlg ? first_client->cwcacheexpushlg : 1));
+			tpl_printf(vars, TPLADD, "GOTLG", PRINTF_LOCAL_D, cl->account->cwcacheexgotlg);
+			tpl_printf(vars, TPLADD, "PUSHLG", PRINTF_LOCAL_D, cl->account->cwcacheexpushlg);
+			tpl_printf(vars, TPLADD, "REL_CACHEXHITGOT", "%.2f", (cl->account->cwcacheexhit ? cl->account->cwcacheexhit : 0) * 100.00 / (cl->account->cwcacheexgot ? cl->account->cwcacheexgot : 1));
+			tpl_printf(vars, TPLADD, "ERR_BADHALF", PRINTF_LOCAL_D, cl->account->cwcacheexerr_badhalf);
+			tpl_printf(vars, TPLADD, "ERR_CHKSUM", PRINTF_LOCAL_D, cl->account->cwcacheexerr_chksum);
+			tpl_printf(vars, TPLADD, "ERR_FAKECWFILE", PRINTF_LOCAL_D, cl->account->cwcacheexerr_fakecwfile);
+			tpl_printf(vars, TPLADD, "ERR_LOWENTROPY", PRINTF_LOCAL_D, cl->account->cwcacheexerr_lowentropy);
+			tpl_printf(vars, TPLADD, "ERR_NULLCW", PRINTF_LOCAL_D, cl->account->cwcacheexerr_nullcw);
+			tpl_printf(vars, TPLADD, "ERR_ODDEVEN", PRINTF_LOCAL_D, cl->account->cwcacheexerr_oddeven);
+			tpl_printf(vars, TPLADD, "GOTLG_FIRST", PRINTF_LOCAL_D, cl->account->cwcacheexgotlg_first);
+			tpl_printf(vars, TPLADD, "GOT_FIRST", PRINTF_LOCAL_D, cl->account->cwcacheexgot_first);
+			tpl_printf(vars, TPLADD, "GOT_FIRST_SUM", PRINTF_LOCAL_D, (cl->account->cwcacheexgot_first + cl->account->cwcacheexgotlg_first));
+			tpl_printf(vars, TPLADD, "GOT_FIRST_REL", "%.2f", (cl->account->cwcacheexgot_first + cl->account->cwcacheexgotlg_first) ? ((cl->account->cwcacheexgot_first + cl->account->cwcacheexgotlg_first) * 100.00  / cl->account->cwcacheexgot) : 0);
 #endif
 			tpl_addVar(vars, TPLADD, "DIRECTIONIMG", (cl->account->cacheex.mode == 3) ? getting : pushing);
 			rowvariable = "TABLECLIENTROWS";
@@ -8584,19 +8943,44 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 				{ tpl_addVar(vars, TPLADD, "IP", "camd.socket"); }
 			else
 				{ tpl_addVar(vars, TPLADD, "IP", ""); }
+#ifdef CS_CACHEEX_AIO
+			if (cacheex_nodeid_change_detected(cl))
+			{
+				tpl_printf(vars, TPLADD, "NODE", "<span style='color:red;'>%" PRIu64 "X</span>", get_cacheex_node(cl));
+			}
+			else
+			{
+#endif
 			tpl_printf(vars, TPLADD, "NODE", "%" PRIu64 "X", get_cacheex_node(cl));
+#ifdef CS_CACHEEX_AIO
+			}
+#endif
 			tpl_addVar(vars, TPLADD, "LEVEL", level[cl->reader->cacheex.mode]);
-			tpl_printf(vars, TPLADD, "PUSH", "%d", cl->cwcacheexpush);
-			tpl_printf(vars, TPLADD, "CWCINFO", "%d", cl->cwc_info);
-			tpl_printf(vars, TPLADD, "GOT", "%d", cl->cwcacheexgot);
+			tpl_printf(vars, TPLADD, "PUSH", PRINTF_LOCAL_D, cl->cwcacheexpush);
+			//tpl_printf(vars, TPLADD, "CWCINFO", "%d", cl->cwc_info);
+			tpl_printf(vars, TPLADD, "GOT", PRINTF_LOCAL_D, cl->cwcacheexgot);
 			tpl_printf(vars, TPLADD, "CWCINFO", "%d", cl->cwc_info);
 			tpl_printf(vars, TPLADD, "HIT", "%d", cl->cwcacheexhit);
 			tpl_printf(vars, TPLADD, "ERR", "%d", cl->cwcacheexerr);
 			tpl_printf(vars, TPLADD, "ERRCW", "%d", cl->cwcacheexerrcw);
 #ifdef CS_CACHEEX_AIO
-			tpl_printf(vars, TPLADD, "GOTLG", "%d", cl->cwcacheexgotlg);
-			tpl_printf(vars, TPLADD, "PUSHLG", "%d", cl->cwcacheexpushlg);
-			tpl_printf(vars, TPLADD, "REL_CACHEXHITGOT", "%.2f", (double)(cl->cwcacheexhit ? (double)cl->cwcacheexhit : 0) * 100 / (double)(cl->cwcacheexgot ? cl->cwcacheexgot : 1));
+			tpl_printf(vars, TPLADD, "REL_GOT", "%.2f", (cl->cwcacheexgot ? cl->cwcacheexgot : 0) * 100.00 / (first_client->cwcacheexgot ? first_client->cwcacheexgot : 1));
+			tpl_printf(vars, TPLADD, "REL_GOTLG", "%.2f", (cl->cwcacheexgotlg ? cl->cwcacheexgotlg : 0) * 100.00 / (first_client->cwcacheexgotlg ? first_client->cwcacheexgotlg : 1));
+			tpl_printf(vars, TPLADD, "REL_PUSH", "%.2f", (cl->cwcacheexpushlg ? cl->cwcacheexpushlg : 0) * 100.00 / (first_client->cwcacheexpush ? first_client->cwcacheexpush : 1));
+			tpl_printf(vars, TPLADD, "REL_PUSHLG", "%.2f", (cl->cwcacheexpushlg ? cl->cwcacheexpushlg : 0) * 100.00 / (first_client->cwcacheexpushlg ? first_client->cwcacheexpushlg : 1));
+			tpl_printf(vars, TPLADD, "GOTLG", PRINTF_LOCAL_D, cl->cwcacheexgotlg);
+			tpl_printf(vars, TPLADD, "PUSHLG", PRINTF_LOCAL_D, cl->cwcacheexpushlg);
+			tpl_printf(vars, TPLADD, "GOTLG_FIRST", "%d", cl->cwcacheexgotlg_first);
+			tpl_printf(vars, TPLADD, "GOT_FIRST", "%d", cl->cwcacheexgot_first);
+			tpl_printf(vars, TPLADD, "GOT_FIRST_SUM", PRINTF_LOCAL_D, (cl->cwcacheexgot_first + cl->cwcacheexgotlg_first));
+			tpl_printf(vars, TPLADD, "GOT_FIRST_REL", "%.2f", (cl->cwcacheexgot_first + cl->cwcacheexgotlg_first) ? ((cl->cwcacheexgot_first + cl->cwcacheexgotlg_first) * 100.00  / cl->cwcacheexgot) : 0);
+			tpl_printf(vars, TPLADD, "REL_CACHEXHITGOT", "%.2f", (cl->cwcacheexhit ? cl->cwcacheexhit : 0) * 100.00 / (cl->cwcacheexgot ? cl->cwcacheexgot : 1));
+			tpl_printf(vars, TPLADD, "ERR_BADHALF", PRINTF_LOCAL_D, cl->cwcacheexerr_badhalf);
+			tpl_printf(vars, TPLADD, "ERR_CHKSUM", PRINTF_LOCAL_D, cl->cwcacheexerr_chksum);
+			tpl_printf(vars, TPLADD, "ERR_FAKECWFILE", PRINTF_LOCAL_D, cl->cwcacheexerr_fakecwfile);
+			tpl_printf(vars, TPLADD, "ERR_LOWENTROPY", PRINTF_LOCAL_D, cl->cwcacheexerr_lowentropy);
+			tpl_printf(vars, TPLADD, "ERR_NULLCW", PRINTF_LOCAL_D, cl->cwcacheexerr_nullcw);
+			tpl_printf(vars, TPLADD, "ERR_ODDEVEN", PRINTF_LOCAL_D, cl->cwcacheexerr_oddeven);
 #endif
 			tpl_addVar(vars, TPLADD, "DIRECTIONIMG", (cl->reader->cacheex.mode == 3) ? pushing : getting);
 
@@ -8643,7 +9027,17 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 #ifdef CS_CACHEEX_AIO
 			tpl_printf(vars, TPLADD, "GOTLG", "%d", cl->cwcacheexgotlg);
 			tpl_printf(vars, TPLADD, "PUSHLG", "%d", cl->cwcacheexpushlg);
-			tpl_printf(vars, TPLADD, "REL_CACHEXHITGOT", "%.2f", (double)(cl->cwcacheexhit ? (double)cl->cwcacheexhit : 0) * 100 / (double)(cl->cwcacheexgot ? cl->cwcacheexgot : 1));
+			tpl_printf(vars, TPLADD, "REL_CACHEXHITGOT", "%.2f", (cl->cwcacheexhit ? cl->cwcacheexhit : 0) * 100.00 / (cl->cwcacheexgot ? cl->cwcacheexgot : 1));
+			tpl_printf(vars, TPLADD, "ERR_BADHALF", PRINTF_LOCAL_D, cl->cwcacheexerr_badhalf);
+			tpl_printf(vars, TPLADD, "ERR_CHKSUM", PRINTF_LOCAL_D, cl->cwcacheexerr_chksum);
+			tpl_printf(vars, TPLADD, "ERR_FAKECWFILE", PRINTF_LOCAL_D, cl->cwcacheexerr_fakecwfile);
+			tpl_printf(vars, TPLADD, "ERR_LOWENTROPY", PRINTF_LOCAL_D, cl->cwcacheexerr_lowentropy);
+			tpl_printf(vars, TPLADD, "ERR_NULLCW", PRINTF_LOCAL_D, cl->cwcacheexerr_nullcw);
+			tpl_printf(vars, TPLADD, "ERR_ODDEVEN", PRINTF_LOCAL_D, cl->cwcacheexerr_oddeven);
+			tpl_printf(vars, TPLADD, "GOTLG_FIRST", "%d", cl->cwcacheexgotlg_first);
+			tpl_printf(vars, TPLADD, "GOT_FIRST", "%d", cl->cwcacheexgot_first);
+			tpl_printf(vars, TPLADD, "GOT_FIRST_SUM", PRINTF_LOCAL_D, (cl->cwcacheexgot_first + cl->cwcacheexgotlg_first));
+			tpl_printf(vars, TPLADD, "GOT_FIRST_REL", "%.2f", (cl->cwcacheexgot_first + cl->cwcacheexgotlg_first) ? ((cl->cwcacheexgot_first + cl->cwcacheexgotlg_first) * 100.00  / cl->cwcacheexgot) : 0);
 #endif
 			tpl_addVar(vars, TPLADD, "DIRECTIONIMG", getting);
 			rowvariable = "TABLECLIENTROWS";
@@ -8721,22 +9115,29 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 		}
 	}
 
-	float cachesum = first_client ? first_client->cwcacheexgot : 1;
-	if(cachesum < 1)
-	{
-		cachesum = 1;
-	}
-	tpl_printf(vars, TPLADD, "TOTAL_CACHEXPUSH", PRINTF_LOCAL_D, first_client ? first_client->cwcacheexpush : 0);
-	tpl_addVar(vars, TPLADD, "TOTAL_CACHEXPUSH_IMG", pushing);
-	tpl_printf(vars, TPLADD, "TOTAL_CACHEXGOT", PRINTF_LOCAL_D, first_client ? first_client->cwcacheexgot : 0);
-	tpl_addVar(vars, TPLADD, "TOTAL_CACHEXGOT_IMG", getting);
-	tpl_printf(vars, TPLADD, "TOTAL_CACHEXHIT", PRINTF_LOCAL_D, first_client ? first_client->cwcacheexhit : 0);
-	tpl_printf(vars, TPLADD, "TOTAL_CACHESIZE", "%d", cache_size());
-#ifdef CS_CACHEEX_AIO
-	tpl_printf(vars, TPLADD, "TOTAL_CACHESIZE_LG", "%d", cache_size_lg());
-#endif
+	int32_t cachex_push = first_client ? first_client->cwcacheexpush : 0;
+	int32_t cachex_got = first_client ? first_client->cwcacheexgot : 0;
+	int32_t cachex_hit = first_client ? first_client->cwcacheexhit : 0;
+	int32_t cachex_push_lg = first_client ? first_client->cwcacheexpushlg : 0;
+	int32_t cachex_got_lg = first_client ? first_client->cwcacheexgotlg : 0;
 
-	tpl_printf(vars, TPLADD, "REL_CACHEXHIT", "%.2f", (first_client ? first_client->cwcacheexhit : 0) * 100 / cachesum);
+	tpl_printf(vars, TPLADD, "TOTAL_CACHEXPUSH", PRINTF_LOCAL_D, cachex_push);
+	tpl_addVar(vars, TPLADD, "TOTAL_CACHEXPUSH_IMG", pushing);
+	tpl_printf(vars, TPLADD, "TOTAL_CACHEXGOT", PRINTF_LOCAL_D, cachex_got);
+	tpl_addVar(vars, TPLADD, "TOTAL_CACHEXGOT_IMG", getting);
+	tpl_printf(vars, TPLADD, "TOTAL_CACHEXHIT", PRINTF_LOCAL_D, cachex_hit);
+	tpl_printf(vars, TPLADD, "TOTAL_CACHESIZE", PRINTF_LOCAL_D, cache_size());
+#ifdef CS_CACHEEX_AIO
+	tpl_printf(vars, TPLADD, "TOTAL_CACHESIZE_LG", PRINTF_LOCAL_D, cache_size_lg());
+	tpl_printf(vars, TPLADD, "TOTAL_CACHEXPUSHLG", PRINTF_LOCAL_D, cachex_push_lg);
+	tpl_printf(vars, TPLADD, "TOTAL_CACHEXGOTLG", PRINTF_LOCAL_D, cachex_got_lg);
+	tpl_printf(vars, TPLADD, "REL_CACHEXPUSHLG", "%.2f", cachex_push ? (cachex_push_lg * 100.00 / cachex_push) : 0.0);
+	tpl_printf(vars, TPLADD, "REL_CACHEXGOTLG", "%.2f", cachex_got ? (cachex_got_lg * 100.00 / cachex_got) : 0.0);
+	tpl_printf(vars, TPLADD, "BLOCKLIST_SIZE", PRINTF_LOCAL_D, blocklist_size());
+	tpl_addVar(vars, TPLADD, "CACHEEXAGNODELISTDYN", mk_t_cacheex_auto_good_nodes_list());
+	tpl_addVar(vars, TPLADD, "CACHEEXBLYN", mk_t_cacheex_bl_list());
+#endif
+	tpl_printf(vars, TPLADD, "REL_CACHEXHIT", "%.2f", cachex_got ? (cachex_hit * 100.00 / cachex_got) : 0.0);
 
 	if(!apicall)
 	{
@@ -9614,7 +10015,7 @@ static int32_t readRequest(FILE * f, IN_ADDR_T in, char **result, int8_t forcePl
 	struct timespec deadline;
 	int32_t max_request_size = cfg.http_max_request_size > 0 ? cfg.http_max_request_size : 102400;
 	if(max_request_size > INT32_MAX - 1) { max_request_size = INT32_MAX - 1; }
-	char buf2[1024];
+	char buf2[4096];
 #ifdef WITH_SSL
 	int8_t is_ssl = 0;
 	if(ssl_active && !forcePlain)

@@ -822,10 +822,11 @@ int32_t init_fakecws(void)
 	uint32_t alloccount[0x100], count[0x100], tmp, max_compares = 0, average_compares = 0;
 	char *token, cw_string[64];
 	uint8_t cw[16], wrong_checksum, c, have_fakecw = 0;
+	uint32_t bad_length = 0, bad_chars = 0, bad_checksum = 0;
 	FILE *fp;
 
-	memset(alloccount, 0, sizeof(count));
-	memset(count, 0, sizeof(alloccount));
+	memset(alloccount, 0, sizeof(alloccount));
+	memset(count, 0, sizeof(count));
 
 	cs_writelock(__func__, &config_lock);
 	for(i = 0; i < 0x100; i++)
@@ -861,25 +862,21 @@ int32_t init_fakecws(void)
 						}
 					}
 
+					idx = fakecw_bucket_index(cw);
+					alloccount[idx]++;
+					have_fakecw = 1;
+
 					if(wrong_checksum)
-					{
-						cs_log("skipping fake cw %s because of wrong checksum!", cw_string);
-					}
-					else
-					{
-						idx = ((cw[0] & 0xF) << 4) | (cw[8] & 0xF);
-						alloccount[idx]++;
-						have_fakecw = 1;
-					}
+						{ bad_checksum++; }
 				}
 				else
 				{
-					cs_log("skipping fake cw %s because it contains invalid characters!", cw_string);
+					bad_chars++;
 				}
 			}
 			else
 			{
-				cs_log("skipping fake cw %s because of wrong length (%u != 32)!", cw_string, (uint32_t)cs_strlen(cw_string));
+				bad_length++;
 			}
 		}
 	}
@@ -889,6 +886,12 @@ int32_t init_fakecws(void)
 		NULLFREE(token);
 		fclose(fp);
 		return 0;
+	}
+
+	if(bad_length || bad_chars || bad_checksum)
+	{
+		cs_log("oscam.fakecws summary: %u bad length, %u invalid chars, %u invalid checksum (loaded)",
+				bad_length, bad_chars, bad_checksum);
 	}
 
 	for(i = 0; i < 0x100; i++)
@@ -920,15 +923,18 @@ int32_t init_fakecws(void)
 						}
 					}
 
-					if(!wrong_checksum)
-					{
-						idx = ((cw[0] & 0xF) << 4) | (cw[8] & 0xF);
+					idx = fakecw_bucket_index(cw);
 
-						if(count[idx] < alloccount[idx])
+					if(count[idx] < alloccount[idx])
+					{
+						memcpy(cfg.fakecws[idx].data[count[idx]].cw, cw, 16);
+						cfg.fakecws[idx].data[count[idx]].valid_crc = wrong_checksum ? 0 : 1;
+						count[idx]++;
+						nr++;
+
+						if(wrong_checksum)
 						{
-							memcpy(cfg.fakecws[idx].data[count[idx]].cw, cw, 16);
-							count[idx]++;
-							nr++;
+							cs_log_dbg(D_READER, "fake cw %s loaded (invalid checksum)", cw_string);
 						}
 					}
 				}
@@ -1200,9 +1206,9 @@ int32_t chk_global_whitelist(ECM_REQUEST *er, uint32_t *line)
 			{
 				if(match_whitelist(er, entry))
 				{
-					cs_log_dbg(D_TRACE, "whitelist: mapped %04X@%06X to %04X@%06X", er->caid, er->prid, entry->mapcaid, entry->mapprovid);
 					er->caid = entry->mapcaid;
 					er->prid = entry->mapprovid;
+					cs_log_dbg(D_TRACE, "whitelist: mapped %04X@%06X to %04X@%06X", er->caid, er->prid, entry->mapcaid, entry->mapprovid);
 					break;
 				}
 			}
@@ -1266,6 +1272,9 @@ int32_t chk_global_whitelist(ECM_REQUEST *er, uint32_t *line)
 //Mapping:
 //m:caid:prov:srvid:pid:chid:ecmlen caidto:provto
 
+// ECM header whitelist
+// h:caid:prov:srvid:pid:chid:ecm_hdr - but only caid, provid & ecm_hdr used @ global ecm_hdr_whitelist
+
 static struct s_global_whitelist *global_whitelist_read_int(void)
 {
 	FILE *fp = open_config_file(cs_whitelist);
@@ -1277,7 +1286,9 @@ static struct s_global_whitelist *global_whitelist_read_int(void)
 	int32_t i, ret, count = 0;
 	struct s_global_whitelist *new_whitelist = NULL, *entry, *last = NULL;
 	uint32_t line = 0;
-
+#ifdef CS_CACHEEX_AIO
+	uint8_t first_h_option = 0;
+#endif
 	cfg.global_whitelist_use_l = 0;
 	cfg.global_whitelist_use_m = 0;
 
@@ -1315,7 +1326,13 @@ static struct s_global_whitelist *global_whitelist_read_int(void)
 		//i=ignore
 		//l=len-check
 		//m=map caid/prov
-		if(ret < 1 || (type != 'w' && type != 'i' && type != 'l' && type != 'm'))
+		// h = ecm-headerwhitelist
+		if(ret < 1 || (type != 'w' && type != 'i' && type != 'l' && type != 'm'
+#ifdef CS_CACHEEX_AIO
+		&& type != 'h'))
+#else
+		))
+#endif
 			{ continue; }
 
 		if(type == 'm')
@@ -1329,7 +1346,23 @@ static struct s_global_whitelist *global_whitelist_read_int(void)
 			str1[0] = 0;
 			cfg.global_whitelist_use_m = 1;
 		}
-
+#ifdef CS_CACHEEX_AIO
+		if(type == 'h')
+		{
+			char tmp[1024];
+			memset(tmp, 0 , sizeof(tmp));
+			snprintf(tmp, sizeof(tmp), "%04X@%06X:%.1006s", caid, provid, str1);
+			if (!first_h_option)
+			{
+				chk_ecm_hdr_whitelist(tmp, &cfg.ecm_hdr_whitelist, 0);
+				first_h_option = 1;
+			}
+			else
+			{
+				chk_ecm_hdr_whitelist(tmp, &cfg.ecm_hdr_whitelist, 1);
+			}
+		}
+#endif
 		if (!cs_strncat(str1, ",", sizeof(str1))) {
 			return new_whitelist;
 		}
@@ -1367,6 +1400,13 @@ static struct s_global_whitelist *global_whitelist_read_int(void)
 				if(type == 'm')
 					cs_log_dbg(D_TRACE, "whitelist: %c: %04X@%06X:%04X:%04X:%04X:%02X map to %04X@%06X",
 								entry->type, entry->caid, entry->provid, entry->srvid, entry->pid, entry->chid, entry->ecmlen, entry->mapcaid, entry->mapprovid);
+#ifdef CS_CACHEEX_AIO
+				else if (type == 'h')
+				{
+					cs_log_dbg(D_TRACE, "whitelist: %c: %04X@%06X:%04X:%04X:%04X:%.1006s",
+								entry->type, entry->caid, entry->provid, entry->srvid, entry->pid, entry->chid, str1);
+				}
+#endif
 				else
 					cs_log_dbg(D_TRACE, "whitelist: %c: %04X@%06X:%04X:%04X:%04X:%02X",
 								entry->type, entry->caid, entry->provid, entry->srvid, entry->pid, entry->chid, entry->ecmlen);

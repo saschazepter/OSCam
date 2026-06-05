@@ -3,6 +3,7 @@
 #include "globals.h"
 #include "module-cacheex.h"
 #include "module-cw-cycle-check.h"
+#include "oscam-array.h"
 #include "oscam-cache.h"
 #include "oscam-chk.h"
 #include "oscam-client.h"
@@ -15,6 +16,11 @@
 #include "oscam-hashtable.h"
 #ifdef CS_CACHEEX_AIO
 #include "oscam-log.h"
+#include "oscam-conf.h"
+#include "oscam-config.h"
+
+#define cs_cache_matcher "oscam.cachematch"
+
 #endif
 
 
@@ -45,6 +51,10 @@ typedef struct cw_t
 	uint32_t            count;               // count of same cws receved
 #ifdef CS_CACHEEX_AIO
 	uint8_t				localgenerated;      // flag for local generated CWs
+	uint8_t				cacheex_srcid[8];	 // cacheex: src-id
+	struct timeb        first_recv_time;     // time of first cw received
+	uint8_t				dont_use;			 // mark as dont use (too early, low entropy)
+	uint8_t				cacheex_hop;
 #endif
 	// for push out
 	pthread_rwlock_t    pushout_client_lock;
@@ -61,17 +71,27 @@ typedef struct cache_t
 	struct timeb        upd_time;            // updated time. Update time at each cw got
 	struct timeb        first_recv_time;     // time of first cw received
 	uint32_t            csp_hash;
+#ifdef CS_CACHEEX_AIO
+	uint64_t 			cpsmerged;			// caid,provid,srvid merged
+#endif
 	node                ht_node;             // node for hash table
 	node                ll_node;             // node for linked list
 } ECMHASH;
 
 #ifdef CS_CACHEEX_AIO
+typedef struct cps_t {
+	node 				ht_cps_node;
+	uint32_t			csp_hash;
+	uint64_t 			cpsmerged;
+} CPS;
+
 typedef struct cw_cache_t
 {
 	uint8_t             cw[16];
 	uint16_t            caid;
 	uint32_t            prid;
 	uint16_t            srvid;
+	int8_t				dont_use;
 	struct timeb        first_recv_time;     // time of first cw received
 	struct timeb        upd_time;            // updated time. Update time at each cw got
 	node				ht_node;
@@ -83,15 +103,39 @@ typedef struct cw_cache_setting_t
 	int8_t			mode;
 	uint16_t		timediff_old_cw;
 } CW_CACHE_SETTING;
+
+typedef struct autodetect_good_nodes {
+	node 				ht_agn_node;
+	uint64_t			count;
+	uint64_t 			node_id;
+	uint16_t            caid;
+} AGN;
+
+typedef struct cacheex_hashtable_nodelist
+{
+	uint16_t					caid;
+	uint64_t					nodeid;
+	uint8_t						autodetected;
+	uint64_t					count;
+	node						ht_node;
+} CX_HT_NL;
 #endif
 
 static pthread_rwlock_t cache_lock;
 #ifdef CS_CACHEEX_AIO
 static pthread_rwlock_t cw_cache_lock;
+static pthread_rwlock_t cps_cache_lock;
+pthread_rwlock_t agn_cache_lock;
+pthread_rwlock_t bl_cache_lock;
+pthread_rwlock_t wl_cache_lock;
 #endif
 static hash_table ht_cache;
 #ifdef CS_CACHEEX_AIO
 static hash_table ht_cw_cache;
+static hash_table ht_cps_cache;
+hash_table ht_agn_cache;
+hash_table ht_bl_cache;
+hash_table ht_wl_cache;
 #endif
 static list ll_cache;
 #ifdef CS_CACHEEX_AIO
@@ -125,6 +169,52 @@ void init_cache(void)
 		{ cs_log("Error creating lock cache_lock!"); }
 	else
 		{ cache_init_done = 1; }
+
+#ifdef CS_CACHEEX_AIO
+	init_hash_table_matcher(&ht_cps_cache);
+	if (pthread_rwlock_init(&cps_cache_lock,NULL) != 0)
+	{
+		cs_log("Error creating lock cps_cache_lock!");
+		cache_init_done = 0;
+	}
+	else
+	{
+		cache_init_done = 1;
+	}
+
+	tommy_hashlin_init(&ht_bl_cache);
+	if (pthread_rwlock_init(&bl_cache_lock,NULL) != 0)
+	{
+		cs_log("Error creating lock bl_cache_lock!");
+		cache_init_done = 0;
+	}
+	else
+	{
+		cache_init_done = 1;
+	}
+
+	tommy_hashlin_init(&ht_wl_cache);
+	if (pthread_rwlock_init(&wl_cache_lock,NULL) != 0)
+	{
+		cs_log("Error creating lock wl_cache_lock!");
+		cache_init_done = 0;
+	}
+	else
+	{
+		cache_init_done = 1;
+	}
+
+	tommy_hashlin_init(&ht_agn_cache);
+	if (pthread_rwlock_init(&agn_cache_lock,NULL) != 0)
+	{
+		cs_log("Error creating lock agn_cache_lock!");
+		cache_init_done = 0;
+	}
+	else
+	{
+		cache_init_done = 1;
+	}
+#endif
 }
 
 void free_cache(void)
@@ -133,9 +223,22 @@ void free_cache(void)
 #ifdef CS_CACHEEX_AIO
 	cw_cache_cleanup(true);
 	ecm_cache_cleanup(true);
+
+	// ht agn/bl/wl clean:
+	tommy_hashlin_foreach(&ht_agn_cache, free);
+	tommy_hashlin_foreach(&ht_bl_cache, free);
+	tommy_hashlin_foreach(&ht_wl_cache, free);
+
 	cw_cache_init_done = 0;
 	deinitialize_hash_table(&ht_cw_cache);
+	tommy_hashlin_done(&ht_agn_cache);
+	tommy_hashlin_done(&ht_bl_cache);
+	tommy_hashlin_done(&ht_wl_cache);
+
 	pthread_rwlock_destroy(&cw_cache_lock);
+	pthread_rwlock_destroy(&agn_cache_lock);
+	pthread_rwlock_destroy(&bl_cache_lock);
+	pthread_rwlock_destroy(&wl_cache_lock);
 #endif
 	cache_init_done = 0;
 	deinitialize_hash_table(&ht_cache);
@@ -149,6 +252,28 @@ uint32_t cache_size_lg(void)
 		{ return 0; }
 
 	return lg_cache_size;
+}
+
+uint32_t cache_size_cps(void)
+{
+	if(!cache_init_done)
+		return 0;
+
+	return count_hash_table(&ht_cps_cache);
+}
+
+uint32_t blocklist_size(void)
+{
+	uint32_t sum = 0;
+
+	if(ll_has_elements(cfg.ll_cacheex_blocklist))
+	{
+		sum += ll_count(cfg.ll_cacheex_blocklist);
+	}
+
+	sum += tommy_hashlin_count(&ht_bl_cache);
+
+	return sum;
 }
 #endif
 
@@ -220,7 +345,11 @@ uint8_t get_odd_even(ECM_REQUEST *er)
 }
 
 
-CW *get_first_cw(ECMHASH *ecmhash, ECM_REQUEST *er)
+CW *get_first_cw(ECMHASH *ecmhash, ECM_REQUEST *er
+#ifdef CS_CACHEEX_AIO
+, bool cpsHit
+#endif
+)
 {
 	if(!ecmhash) return NULL;
 
@@ -230,8 +359,11 @@ CW *get_first_cw(ECMHASH *ecmhash, ECM_REQUEST *er)
 	j = get_first_node_list(&ecmhash->ll_cw);
 	while (j) {
 		cw = get_data_from_node(j);
-
+#ifdef CS_CACHEEX_AIO
+		if (cw && (cpsHit || (cw && (cw->odd_even == get_odd_even(er)) && !cw->got_bad_cwc && !cw->dont_use)))
+#else
 		if(cw && cw->odd_even == get_odd_even(er) && !cw->got_bad_cwc)
+#endif
 			return cw;
 
 		j = j->next;
@@ -246,6 +378,20 @@ int compare_csp_hash(const void *arg, const void *obj)
 	return memcmp(arg, &h, 4);
 }
 
+#ifdef CS_CACHEEX_AIO
+static int compare_cps(const void *arg, const void *obj)
+{
+	uint64_t cps = ((const CPS*)obj)->cpsmerged;
+	return memcmp(arg, &cps, 8);
+}
+
+static int compare_agn(const void *arg, const void *obj)
+{
+	uint64_t agn = ((const AGN*)obj)->node_id;
+	return memcmp(arg, &agn, 8);
+}
+#endif
+
 static int compare_cw(const void *arg, const void *obj)
 {
 	return memcmp(arg, ((const CW*)obj)->cw, 16);
@@ -258,10 +404,17 @@ static int compare_cw_cache(const void *arg, const void *obj)
 }
 #endif
 
-static bool cwcycle_check_cache(struct s_client *cl, ECM_REQUEST *er, CW *cw)
+static bool cwcycle_check_cache(struct s_client *cl, ECM_REQUEST *er, CW *cw
+#ifdef CS_CACHEEX_AIO
+, bool cpsHit
+#endif
+)
 {
 	(void)cl; (void)er; (void)cw;
-
+#ifdef CS_CACHEEX_AIO
+	if (!cpsHit)
+	{
+#endif
 #ifdef CW_CYCLE_CHECK
 	if(cw->got_bad_cwc)
 		return 0;
@@ -290,6 +443,9 @@ static bool cwcycle_check_cache(struct s_client *cl, ECM_REQUEST *er, CW *cw)
 #endif
 	}
 #endif
+#ifdef CS_CACHEEX_AIO
+	}
+#endif
 	return 1;
 }
 
@@ -311,19 +467,123 @@ struct ecm_request_t *check_cache(ECM_REQUEST *er, struct s_client *cl)
 	CW *cw;
 	group_t grp = cl ? cl->grp : 0;
 
+#ifdef CS_CACHEEX_AIO
+	bool cpsHit = false;
+	char channame[32], schaninfo[64];
+#endif
+
 	SAFE_RWLOCK_RDLOCK(&cache_lock);
 
 	result = find_hash_table(&ht_cache, &er->csp_hash, sizeof(uint32_t),&compare_csp_hash);
+#ifdef CS_CACHEEX_AIO
+	cw = get_first_cw(result, er, false);
+	if (!cw && cl && cl->account && cl->account->cache_match_enable)
+	{
+		uint64_t cpsmerged;
+		struct s_cache_matcher *entry = cfg.cache_matcher;
+
+		while (entry)
+		{
+			if (
+				(entry->caid == er->caid) &&
+				(!entry->provid || entry->provid == er->prid) &&
+				(!entry->srvid || entry->srvid == er->srvid))
+			{
+				cpsmerged = entry->to_caid;
+				cpsmerged <<= 24;
+				cpsmerged += ((!entry->to_provid)?er->prid:entry->to_provid);
+				cpsmerged <<= 16;
+				cpsmerged += ((!entry->to_srvid)?er->srvid:entry->to_srvid);
+
+				CPS *result_cps;
+				SAFE_RWLOCK_RDLOCK(&cps_cache_lock);
+				result_cps = find_hash_table_matcher(&ht_cps_cache, &cpsmerged, sizeof(cpsmerged), &compare_cps, &cpsmerged);
+				SAFE_RWLOCK_UNLOCK(&cps_cache_lock);
+				if (result_cps)
+				{
+					result = find_hash_table(&ht_cache, &result_cps->csp_hash, sizeof(int32_t), &compare_csp_hash);
+					cw = get_first_cw(result, er, true);
+					if (cw && !cw->dont_use)
+					{
+						struct s_client *clcall = cur_client();
+						if (clcall && clcall->tid)
+						{
+							get_servicename_or_null(cl, er->srvid, er->prid, er->caid, channame, sizeof(channame));
+							if (!channame[0])
+							{
+								schaninfo[0] = '\0';
+							}
+							else
+							{
+								snprintf(schaninfo, sizeof(schaninfo) - 1, " - %s", channame);
+							}
+
+							cs_log("%s cachematch(line: %i) request(%04X:%06X:%04X) cache(%04X:%06X:%04X)%s", cl->account->usr , entry->line, er->caid, er->prid, er->srvid, cw->caid, cw->prid, cw->srvid, schaninfo);
+						}
+
+						cpsHit = true;
+						break;
+					}
+				}
+			}
+			entry = entry->next;
+		}
+
+		if (!cpsHit)
+			goto out_err;
+	}
+	else if (!cw)
+#else
 	cw = get_first_cw(result, er);
 	if (!cw)
+#endif
 		goto out_err;
 
 	if(cw->csp // csp have no grp!
 		|| !grp // csp client(no grp) searching for cache
-		|| (grp && cw->grp // ecm group --> only when readers/ex-clients answer (e_found) it
-		&& (grp & cw->grp)))
-	{
-#ifdef CS_CACHEEX
+		|| ((grp && cw->grp) && (grp & cw->grp)) // ecm group --> only when readers/ex-clients answer (e_found) it
+#ifdef CS_CACHEEX_AIO
+		|| cpsHit // ignore grp if cachematch hit
+#endif
+		)
+ 	{
+#ifdef CS_CACHEEX_AIO
+		if (!cw->dont_use)
+		{
+			uint16_t cw_min_time = 0;
+			if (check_client(cl) && cl && cl->account && (cl->account->cw_min_time.cvnum > 0))
+			{
+				cw_min_time = caidvaluetab_get_value(&cl->account->cw_min_time, er->caid, 0);
+			}
+			else
+			{
+				cw_min_time = caidvaluetab_get_value(&cfg.cw_min_time, er->caid, 0);
+			}
+
+			if (cw_min_time)
+			{
+				// too early CW => dont use
+				int64_t ecm_cw_time = 0;
+				ecm_cw_time = comp_timeb(&cw->first_recv_time, &er->tps);
+
+				if (ecm_cw_time >= 0 && ecm_cw_time < cw_min_time)
+				{
+					char cwstr[33];
+					cs_hexdump(0, cw->cw, 16, cwstr, sizeof(cwstr));
+
+					cs_log("CW %s - %04X:%06X:%04X in cache not used (peer: %s - srcid:  %" PRIu64 "X): time elapsed from ECM-request => CW first-income: %" PRId64 "ms < %hums", cwstr, er->caid, er->prid, er->srvid, username(cw->cacheex_src), cacheex_node_id(cw->cacheex_srcid), ecm_cw_time, cw_min_time);
+					cw->dont_use = 1;
+					er->cw_dont_use = 1;
+				}
+			}
+		}
+
+		if (cw->dont_use && !er->cw_dont_use)
+		{
+			er->cw_dont_use = 1;
+		}
+#endif
+ #ifdef CS_CACHEEX
 		//if preferlocalcards=2 for this ecm request, we can server ONLY cw from localcards readers until stage<3
 		if(er->preferlocalcards==2 && !cw->localcards && er->stage<3){
 			goto out_err;
@@ -331,9 +591,24 @@ struct ecm_request_t *check_cache(ECM_REQUEST *er, struct s_client *cl)
 
 		CWCHECK check_cw = get_cwcheck(er);
 
+#ifdef CS_CACHEEX_AIO
+		uint32_t cw_count_cleaned = cw->count;
+		const uint32_t cw_count_lg_mask = UINT32_C(0x0F000000);
+		const uint32_t cw_count_prio_mask = UINT32_C(0x10000000);
+
+		if (cfg.cacheex_cwcheck_disable_lg_prio && (cw_count_cleaned & (cw_count_lg_mask | cw_count_prio_mask)) > 0)
+		{
+			cw_count_cleaned &= ~(cw_count_lg_mask | cw_count_prio_mask);
+		}
+#endif
+
 		if((!cw->proxy && !cw->localcards) // cw received from ONLY cacheex/csp peers
 			&& check_cw.counter>1
+#ifdef CS_CACHEEX_AIO
+			&& cw_count_cleaned < check_cw.counter
+#else
 			&& cw->count < check_cw.counter
+#endif
 			&& (check_cw.mode == 1 || !er->cacheex_wait_time_expired))
 		{
 			goto out_err;
@@ -341,7 +616,7 @@ struct ecm_request_t *check_cache(ECM_REQUEST *er, struct s_client *cl)
 
 #ifdef CS_CACHEEX_AIO
 		// client
-		if( cl && !cw->localgenerated
+		if( cl && cl->account && !cw->localgenerated
 			&& !(chk_srvid_localgenerated_only_exception(er)) // service-based exception
 			&& (cl->account->cacheex.localgenerated_only
 				|| (chk_lg_only(er, &cl->account->cacheex.lg_only_tab))
@@ -353,7 +628,11 @@ struct ecm_request_t *check_cache(ECM_REQUEST *er, struct s_client *cl)
 #endif
 #endif
 
-		if (!cwcycle_check_cache(cl, er, cw))
+		if (!cwcycle_check_cache(cl, er, cw
+#ifdef CS_CACHEEX_AIO
+		, cpsHit
+#endif
+		))
 			goto out_err;
 
 		if (cs_malloc(&ecm, sizeof(ECM_REQUEST)))
@@ -368,6 +647,12 @@ struct ecm_request_t *check_cache(ECM_REQUEST *er, struct s_client *cl)
 			ecm->cacheex_src = cw->cacheex_src;
 #ifdef CS_CACHEEX_AIO
 			ecm->localgenerated = (cw->localgenerated) ? 1:0;
+			if (cw->dont_use)
+			{
+				ecm->cw_dont_use = 1;
+			}
+			ecm->cacheex_hop = cw->cacheex_hop;
+			memcpy(ecm->cacheex_srcid, cw->cacheex_srcid, 8);
 #endif
 			ecm->cw_count = cw->count;
 		}
@@ -397,26 +682,40 @@ static void cacheex_cache_add(ECM_REQUEST *er, ECMHASH *result, CW *cw, bool add
 		return;
 
 #ifdef CS_CACHEEX_AIO
-	if (D_CACHEEX & cs_dblevel)
+	if (!er->cw_dont_use)
 	{
-		uint8_t remotenodeid[8];
-		cacheex_get_srcnodeid(er, remotenodeid);
-
-		if(!add_new_cw)
+		if (add_new_cw)
 		{
-			debug_ecm(D_CACHEEX| D_CSP, "got duplicate pushed ECM %s from %s - hop %i %s, src-nodeid %" PRIu64 "X", buf, er->from_csp ? "csp" : username(er->cacheex_src), ll_count(er->csp_lastnodes), er->localgenerated ? "(lg)" : "", cacheex_node_id(remotenodeid));
-			return;
+			if (er->localgenerated)
+			{
+				er->cacheex_src->cwcacheexgotlg_first++;
+			}
+			else
+			{
+				er->cacheex_src->cwcacheexgot_first++;
+			}
 		}
 
-		debug_ecm(D_CACHEEX|D_CSP, "got pushed ECM %s from %s - hop %i %s, src-nodeid %" PRIu64 "X", buf, er->from_csp ? "csp" : username(er->cacheex_src), ll_count(er->csp_lastnodes), er->localgenerated ? "(lg)" : "", cacheex_node_id(remotenodeid));
-	}
-	else
-	{
+		if (D_CACHEEX & cs_dblevel)
+		{
+			if(!add_new_cw)
+			{
+				debug_ecm(D_CACHEEX| D_CSP, "got duplicate pushed ECM %s from %s - hop %i %s, src-nodeid %" PRIu64 "X", buf, er->from_csp ? "csp" : username(er->cacheex_src), ll_count(er->csp_lastnodes), er->localgenerated ? "(lg)" : "", cacheex_node_id(er->cacheex_srcid));
+				cacheex_list_hop_nodeids(er);
+				return;
+			}
+
+			debug_ecm(D_CACHEEX|D_CSP, "got pushed ECM %s from %s - hop %i %s, src-nodeid %" PRIu64 "X", buf, er->from_csp ? "csp" : username(er->cacheex_src), ll_count(er->csp_lastnodes), er->localgenerated ? "(lg)" : "", cacheex_node_id(er->cacheex_srcid));
+			cacheex_list_hop_nodeids(er);
+		}
+		else
+		{
 #endif
 		if(!add_new_cw)
 		{
 #ifdef CS_CACHEEX_AIO
 			debug_ecm(D_CACHEEX| D_CSP, "got duplicate pushed ECM %s from %s - hop %i %s", buf, er->from_csp ? "csp" : username(er->cacheex_src), ll_count(er->csp_lastnodes), er->localgenerated ? "(lg)" : "");
+			cacheex_list_hop_nodeids(er);
 #else
 			debug_ecm(D_CACHEEX| D_CSP, "got duplicate pushed ECM %s from %s", buf, er->from_csp ? "csp" : username(er->cacheex_src));
 #endif
@@ -424,17 +723,23 @@ static void cacheex_cache_add(ECM_REQUEST *er, ECMHASH *result, CW *cw, bool add
 		}
 
 #ifdef CS_CACHEEX_AIO
-		debug_ecm(D_CACHEEX|D_CSP, "got pushed ECM %s from %s - hop %i %s", buf, er->from_csp ? "csp" : username(er->cacheex_src), ll_count(er->csp_lastnodes), er->localgenerated ? "(lg)" : "");
+			debug_ecm(D_CACHEEX|D_CSP, "got pushed ECM %s from %s - hop %i %s", buf, er->from_csp ? "csp" : username(er->cacheex_src), ll_count(er->csp_lastnodes), er->localgenerated ? "(lg)" : "");
+			cacheex_list_hop_nodeids(er);
 #else
 		debug_ecm(D_CACHEEX|D_CSP, "got pushed ECM %s from %s", buf, er->from_csp ? "csp" : username(er->cacheex_src));
 #endif
 
 #ifdef CS_CACHEEX_AIO
+		}
 	}
 #endif
 
-	CW *cw_first = get_first_cw(result, er);
-	if(!cw_first)
+	CW *cw_first = get_first_cw(result, er
+#ifdef CS_CACHEEX_AIO
+		, false
+#endif
+	);
+	if(!cw_first || cw_first->dont_use || er->cw_dont_use)
 		return;
 
 	// compare er cw with mostly counted cached cw
@@ -459,9 +764,6 @@ static void cacheex_cache_add(ECM_REQUEST *er, ECMHASH *result, CW *cw, bool add
 				cs_strncpy(ip2, cs_inet_ntoa(cw_first->selected_reader->client->ip), sizeof(ip2));
 
 #ifdef CS_CACHEEX_AIO
-			uint8_t remotenodeid[8];
-			cacheex_get_srcnodeid(er, remotenodeid);
-
 			uint8_t fakeF0 = 0, offset = 0;
 
 			if(get_odd_even(er) == 0x81)
@@ -475,14 +777,14 @@ static void cacheex_cache_add(ECM_REQUEST *er, ECMHASH *result, CW *cw, bool add
 				fakeF0 = 1;
 			}
 
-			debug_ecm(D_CACHEEX| D_CSP, "WARNING: Different CWs %s from %s(%s)<>%s(%s): %s<>%s lg: %i<>%i, hop:%02i, src-nodeid: %" PRIu64 "X%s", buf,
+			debug_ecm(D_CACHEEX | D_CSP, "WARNING: Different CWs %s from %s(%s)<>%s(%s): %s<>%s lg: %i<>%i, hop:%02i, src-nodeid: %" PRIu64 "X%s", buf,
 #else
 			debug_ecm(D_CACHEEX| D_CSP, "WARNING: Different CWs %s from %s(%s)<>%s(%s): %s<>%s ", buf,
 #endif
 				er->from_csp ? "csp" : username(er->cacheex_src), ip1,
 				check_client(cw_first->cacheex_src)?username(cw_first->cacheex_src):(cw_first->selected_reader?cw_first->selected_reader->label:"unknown/csp"), ip2,
 #ifdef CS_CACHEEX_AIO
-				cw1, cw2, er->localgenerated, cw_first->localgenerated, er->csp_lastnodes ? ll_count(er->csp_lastnodes) : 0, er->csp_lastnodes ? cacheex_node_id(remotenodeid): 0, fakeF0 ? " [last byte xor 0xF0]" : "");
+				cw1, cw2, er->localgenerated, cw_first->localgenerated, er->csp_lastnodes ? ll_count(er->csp_lastnodes) : 0, er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid): 0, fakeF0 ? " [last byte xor 0xF0]" : "");
 #else
 				cw1, cw2);
 #endif
@@ -547,8 +849,13 @@ CW_CACHE_SETTING get_cw_cache(ECM_REQUEST *er)
 	return cw_cache_setting;
 }
 
-static bool cw_cache_check(ECM_REQUEST *er)
+bool cw_cache_check(ECM_REQUEST *er)
 {
+	if ( chk_is_null_CW(er->cw))
+	{
+		return true;
+	}
+
 	if(cw_cache_init_done)
 	{
 		CW_CACHE_SETTING cw_cache_setting = get_cw_cache(er);
@@ -572,6 +879,7 @@ static bool cw_cache_check(ECM_REQUEST *er)
 						cw_cache->caid = er->caid;
 						cw_cache->prid = er->prid;
 						cw_cache->srvid = er->srvid;
+						cw_cache->dont_use = er->cw_dont_use;
 						cs_ftime(&cw_cache->first_recv_time);
 						cs_ftime(&cw_cache->upd_time);
 
@@ -612,14 +920,21 @@ static bool cw_cache_check(ECM_REQUEST *er)
 					cs_hexdump(0, er->cw, 16, cw2, sizeof(cw2));
 				}
 
+				// drop dont_use CWs
+				if (cw_cache->dont_use)
+				{
+					cs_log_dbg(D_CW_CACHE,"[dont_use] cache: %04X:%06X:%04X:%s | in: %04X:%06X:%04X:%s %s - hop %i%s, src-nodeid %" PRIu64 "X", cw_cache->caid, cw_cache->prid, cw_cache->srvid, cw1, er->caid, er->prid, er->srvid, cw2, (er->selected_reader && cs_strlen(er->selected_reader->label)) ? er->selected_reader->label : username(er->cacheex_src), ll_count(er->csp_lastnodes), (er->localgenerated) ? " (lg)" : "", er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid): 0);
+					cs_log_dbg(D_CW_CACHE,"incoming CW dropped - current cw_cache_size: %i - cw_cache-mem-size: %iMiB", count_hash_table(&ht_cw_cache), 2*(int)tommy_hashlin_memory_usage(&ht_cw_cache)/1024/1024);
+					SAFE_RWLOCK_UNLOCK(&cw_cache_lock);
+					return false;
+				}
+
 				if(cw_cache_setting.timediff_old_cw > 0 && gone_diff > cw_cache_setting.timediff_old_cw) // late (>cw_cache_setting.timediff_old_cw) cw incoming
 				{
 					// log every dupe cw
 					if(cs_dblevel & D_CW_CACHE)
 					{
-						uint8_t remotenodeid[8];
-						cacheex_get_srcnodeid(er, remotenodeid);
-						cs_log_dbg(D_CW_CACHE,"[dupe CW] cache: %04X:%06X:%04X:%s | in: %04X:%06X:%04X:%s | diff(now): %"PRIi64" ms > %"PRIu16" - %s - hop %i%s, src-nodeid %" PRIu64 "X", cw_cache->caid, cw_cache->prid, cw_cache->srvid, cw1, er->caid, er->prid, er->srvid, cw2, gone_diff, cw_cache_setting.timediff_old_cw, (er->selected_reader && cs_strlen(er->selected_reader->label)) ? er->selected_reader->label : username(er->cacheex_src), ll_count(er->csp_lastnodes), (er->localgenerated) ? " (lg)" : "", er->csp_lastnodes ? cacheex_node_id(remotenodeid): 0);
+						cs_log_dbg(D_CW_CACHE,"[dupe CW] cache: %04X:%06X:%04X:%s | in: %04X:%06X:%04X:%s | diff(now): %"PRIi64" ms > %"PRIu16" - %s - hop %i%s, src-nodeid %" PRIu64 "X", cw_cache->caid, cw_cache->prid, cw_cache->srvid, cw1, er->caid, er->prid, er->srvid, cw2, gone_diff, cw_cache_setting.timediff_old_cw, (er->selected_reader && cs_strlen(er->selected_reader->label)) ? er->selected_reader->label : username(er->cacheex_src), ll_count(er->csp_lastnodes), (er->localgenerated) ? " (lg)" : "", er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid): 0);
 					}
 
 					if(cw_cache->srvid == er->srvid && cw_cache->caid == er->caid) // same cw for same caid&srvid
@@ -640,9 +955,7 @@ static bool cw_cache_check(ECM_REQUEST *er)
 #ifdef WITH_DEBUG
 						if(cs_dblevel & D_CW_CACHE)
 						{
-							uint8_t remotenodeid[8];
-							cacheex_get_srcnodeid(er, remotenodeid);
-							cs_log_dbg(D_CW_CACHE,"[late-15sec+ CW] cache: %04X:%06X:%04X:%s | in: %04X:%06X:%04X:%s | diff(now): %"PRIi64" ms > %"PRIu16" - %s - hop %i%s, src-nodeid %" PRIu64 "X", cw_cache->caid, cw_cache->prid, cw_cache->srvid, cw1, er->caid, er->prid, er->srvid, cw2, gone_diff, cw_cache_setting.timediff_old_cw, (er->selected_reader && cs_strlen(er->selected_reader->label)) ? er->selected_reader->label : username(er->cacheex_src), ll_count(er->csp_lastnodes), (er->localgenerated) ? " (lg)" : "", er->csp_lastnodes ? cacheex_node_id(remotenodeid): 0);
+							cs_log_dbg(D_CW_CACHE,"[late-15sec+ CW] cache: %04X:%06X:%04X:%s | in: %04X:%06X:%04X:%s | diff(now): %"PRIi64" ms > %"PRIu16" - %s - hop %i%s, src-nodeid %" PRIu64 "X", cw_cache->caid, cw_cache->prid, cw_cache->srvid, cw1, er->caid, er->prid, er->srvid, cw2, gone_diff, cw_cache_setting.timediff_old_cw, (er->selected_reader && cs_strlen(er->selected_reader->label)) ? er->selected_reader->label : username(er->cacheex_src), ll_count(er->csp_lastnodes), (er->localgenerated) ? " (lg)" : "", er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid): 0);
 						}
 #endif
 						drop_cw = 1;
@@ -680,6 +993,12 @@ void add_cache(ECM_REQUEST *er)
 	{
 		return;
 	}
+
+	uint64_t cpsmerged = er->caid;
+	cpsmerged <<= 24;
+	cpsmerged += er->prid;
+	cpsmerged <<= 16;
+	cpsmerged += er->srvid;
 #endif
 	ECMHASH *result = NULL;
 	CW *cw = NULL;
@@ -706,6 +1025,29 @@ void add_cache(ECM_REQUEST *er)
 		}
 	}
 
+#ifdef CS_CACHEEX_AIO
+	CPS *result_cps;
+	SAFE_RWLOCK_WRLOCK(&cps_cache_lock);
+	result_cps = find_hash_table_matcher(&ht_cps_cache, &cpsmerged, sizeof(cpsmerged), &compare_cps, &cpsmerged);
+	if(!result_cps){
+		if(cs_malloc(&result_cps, sizeof(CPS))){
+			result_cps->csp_hash = result->csp_hash;
+			result_cps->cpsmerged = cpsmerged;
+
+			add_hash_table_matcher(&ht_cps_cache, &result_cps->ht_cps_node, result_cps, &cpsmerged, sizeof(cpsmerged));
+		}
+		else{
+			SAFE_RWLOCK_UNLOCK(&cps_cache_lock);
+			SAFE_RWLOCK_UNLOCK(&cache_lock);
+			cs_log("ERROR: NO added HASH to cps-cache!!");
+			return;
+		}
+	}
+	else{
+		result_cps->csp_hash = result->csp_hash;
+	}
+	SAFE_RWLOCK_UNLOCK(&cps_cache_lock);
+#endif
 	cs_ftime(&result->upd_time); // need to be updated at each cw! We use it for deleting this hash when no more cws arrive inside max_cache_time!
 
 	//add cw to this csp hash
@@ -727,7 +1069,11 @@ void add_cache(ECM_REQUEST *er)
 				cw->odd_even = get_odd_even(er);
 				cw->cwc_cycletime = er->cwc_cycletime;
 				cw->cwc_next_cw_cycle = er->cwc_next_cw_cycle;
+#ifdef CS_CACHEEX_AIO
+				cw->count = er->cw_count;
+#else
 				cw->count= 0;
+#endif
 				cw->csp = 0;
 				cw->cacheex = 0;
 				cw->localcards=0;
@@ -739,6 +1085,12 @@ void add_cache(ECM_REQUEST *er)
 				cw->selected_reader=er->selected_reader;
 				cw->cacheex_src=er->cacheex_src;
 				cw->pushout_client = NULL;
+#ifdef CS_CACHEEX_AIO
+				cs_ftime(&cw->first_recv_time);
+				cw->dont_use = er->cw_dont_use;
+				cw->cacheex_hop = er->cacheex_hop;
+				memcpy(cw->cacheex_srcid, er->cacheex_srcid, 8);
+#endif
 
 				while(1)
 				{
@@ -758,7 +1110,252 @@ void add_cache(ECM_REQUEST *er)
 			cs_sleepms(1);
 		}
 	}
+#ifdef CS_CACHEEX_AIO
+	uint8_t cxSameSrcid = 0;
+	uint8_t cxSrcid[8] = { 0 };
 
+	if (!add_new_cw && er->cacheex_src && memcmp(er->cacheex_srcid, cxSrcid, 8) != 0)
+	{
+		if (!memcmp(cw->cacheex_srcid, er->cacheex_srcid, 8))
+		{
+			cxSameSrcid = 1;
+		}
+	}
+
+	if (!er->cw_dont_use && er->from_cacheex && (er->caid == 0x098C || er->caid == 0x098D))
+	{
+		CW *cw_first = get_first_cw(result, er, false);
+		CX_NL_DATA wl_data;
+		uint8_t whitelisted = 0;
+		wl_data.nodeid = cacheex_node_id(er->cacheex_srcid);
+		wl_data.permanent = 1;
+
+		if(ll_contains_data(cfg.ll_cacheex_whitelist, &wl_data, sizeof(CX_NL_DATA)))
+		{
+			cs_log_dbg(D_CACHEEX, "ll_cacheex_whitelist -> %" PRIu64 "X whitelisted", cacheex_node_id(er->cacheex_srcid));
+			whitelisted = 1;
+		}
+
+		uint64_t cxnode = cacheex_node_id(er->cacheex_srcid);
+		tommy_node* hti = tommy_hashlin_bucket(&ht_wl_cache, tommy_hash_u32(0, &cxnode, sizeof(cxnode)));
+		while (hti)
+		{
+			CX_HT_NL *obj = hti->data;
+
+			if (obj->caid == er->caid && cxnode == obj->nodeid)
+			{
+				cs_log_dbg(D_CACHEEX, "ht_wl_cache -> %" PRIu64 "X whitelisted", cxnode);
+				whitelisted = 1;
+				break;
+			}
+			hti = hti->next;
+		}
+
+		if (cw_first && !whitelisted)
+		{
+			uint8_t i, sum_er = 0, sum_cw = 0;
+			uint8_t offset = checkCWpart(er->cw, 0) ? 0 : 8;
+			const size_t cw_len = sizeof(er->cw);
+			if (offset >= cw_len)
+				{ offset = 0; }
+
+			for (i = 0; i < 8 && (size_t)(i + offset) < cw_len; i += 1)
+			{
+				if((er->cw[i + offset] & 0x0F) == (er->cw[i + offset] >> 4 & 0x0F))
+				{
+					sum_er++;
+				}
+				if((cw_first->cw[i + offset] & 0x0F) == (cw_first->cw[i + offset] >> 4 & 0x0F))
+				{
+					sum_cw++;
+				}
+			}
+
+			if(sum_er != sum_cw)
+			{
+				uint8_t bl_ht_found = 0;
+				char cwstr1[33];
+				char cwstr2[33];
+
+				if (sum_er < sum_cw)
+				{
+					er->cw_count |= 0x10000000;
+					cw_first->dont_use = 1;
+
+					if (cfg.cacheex_bl_nodes_caid_autodetect)
+					{
+						// search
+						cxnode = cacheex_node_id(cw_first->cacheex_srcid);
+						hti = tommy_hashlin_bucket(&ht_bl_cache, tommy_hash_u32(0, &cxnode, sizeof(cxnode)));
+						while (hti)
+						{
+							CX_HT_NL *obj = hti->data;
+
+							if (obj->caid == cw_first->caid && cxnode == obj->nodeid)
+							{
+								bl_ht_found = 1;
+								obj->count++;
+								break;
+							}
+							hti = hti->next;
+						}
+
+						if (!bl_ht_found)
+						{
+							// add
+							CX_HT_NL *bl;
+							if (cfg.cacheex_bl_nodes_caid_limit > 0
+								&& tommy_hashlin_count(&ht_bl_cache) >= cfg.cacheex_bl_nodes_caid_limit)
+							{
+								cs_log_dbg(D_CACHEEX, "cacheex_bl_nodes_caid_limit reached (%u), skip autodetect insert",
+									cfg.cacheex_bl_nodes_caid_limit);
+							}
+							else if (cs_malloc(&bl, sizeof(CX_HT_NL)))
+							{
+								bl->caid = cw_first->caid;
+								bl->nodeid = cxnode;
+								bl->autodetected = 1;
+								bl->count++;
+								tommy_hashlin_insert(&ht_bl_cache, &bl->ht_node, bl, tommy_hash_u32(0, &bl->nodeid, sizeof(bl->nodeid)));
+							}
+						}
+					}
+
+					debug_ecm(D_CACHEEX | D_CSP, "Different CW - possible bad nodeid: %" PRIu64 "X - sum_er: %i sum_cw: %i %s", cacheex_node_id(cw_first->cacheex_srcid), sum_er, sum_cw, buf);
+					cs_hexdump(0, er->cw, 16, cwstr1, sizeof(cwstr1));
+					cs_hexdump(0, cw_first->cw, 16, cwstr2, sizeof(cwstr2));
+					cs_log_dbg(D_CACHEEX, "Different CW - possible bad nodeid er->cw <> cw->cw %s<>%s",cwstr1, cwstr2);
+
+
+				}
+				else if (sum_er > sum_cw)
+				{
+					cw_first->count |= 0x10000000;
+					er->cw_dont_use = 1;
+
+					if (cfg.cacheex_bl_nodes_caid_autodetect)
+					{
+						// search
+						cxnode = cacheex_node_id(er->cacheex_srcid);
+						hti = tommy_hashlin_bucket(&ht_bl_cache, tommy_hash_u32(0, &cxnode, sizeof(cxnode)));
+						while (hti)
+						{
+							CX_HT_NL *obj = hti->data;
+
+							if (obj->caid == er->caid && cxnode == obj->nodeid)
+							{
+								bl_ht_found = 1;
+								obj->count++;
+								break;
+							}
+							hti = hti->next;
+						}
+
+						if (!bl_ht_found)
+						{
+							// add
+							CX_HT_NL *bl;
+							if (cfg.cacheex_bl_nodes_caid_limit > 0
+								&& tommy_hashlin_count(&ht_bl_cache) >= cfg.cacheex_bl_nodes_caid_limit)
+							{
+								cs_log_dbg(D_CACHEEX, "cacheex_bl_nodes_caid_limit reached (%u), skip autodetect insert",
+									cfg.cacheex_bl_nodes_caid_limit);
+							}
+							else if (cs_malloc(&bl, sizeof(CX_HT_NL)))
+							{
+								bl->caid = er->caid;
+								bl->nodeid = cxnode;
+								bl->autodetected = 1;
+								bl->count++;
+								tommy_hashlin_insert(&ht_bl_cache, &bl->ht_node, bl, tommy_hash_u32(0, &bl->nodeid, sizeof(bl->nodeid)));
+							}
+						}
+					}
+
+					debug_ecm(D_CACHEEX | D_CSP, "Different CW - possible bad nodeid: %" PRIu64 "X - sum_er: %i sum_cw: %i %s", cacheex_node_id(er->cacheex_srcid), sum_er, sum_cw, buf);
+					cs_hexdump(0, er->cw, 16, cwstr1, sizeof(cwstr1));
+					cs_hexdump(0, cw_first->cw, 16, cwstr2, sizeof(cwstr2));
+					cs_log_dbg(D_CACHEEX, "Different CW - possible bad nodeid er->cw <> cw->cw %s<>%s",cwstr1, cwstr2);
+
+					if (config_enabled(WITH_DEBUG) && D_CACHEEX & cs_dblevel)
+					{
+						LL_LOCKITER *lihops = ll_li_create(er->csp_lastnodes, 0);
+						uint8_t *nodeid;
+						uint8_t hops = 0;
+						while((nodeid = ll_li_next(lihops)))
+						{
+							cs_log_dbg(D_CACHEEX, "Different CW - possible bad nodeid: %" PRIu64 "X - hop%02u: %" PRIu64 "X", cacheex_node_id(er->cacheex_srcid), ++hops, cacheex_node_id(nodeid));
+						}
+						ll_li_destroy(lihops);
+					}
+				}
+			}
+			else	// auto good nodes
+			{
+				uint64_t cacheex_srcid = cacheex_node_id(er->cacheex_srcid);
+				AGN *result_agn;
+				SAFE_RWLOCK_WRLOCK(&agn_cache_lock);
+
+				result_agn = find_hash_table_matcher(&ht_agn_cache, &cacheex_srcid, sizeof(cacheex_srcid), &compare_agn, &cacheex_srcid);
+				if (!result_agn){
+					if (cs_malloc(&result_agn, sizeof(AGN)))
+					{
+						result_agn->caid = er->caid;
+						result_agn->count = 1;
+						result_agn->node_id = cacheex_node_id(er->cacheex_srcid);
+
+						add_hash_table_matcher(&ht_agn_cache, &result_agn->ht_agn_node, result_agn, &cacheex_srcid, sizeof(cacheex_srcid));
+					}
+					else
+					{
+						SAFE_RWLOCK_UNLOCK(&agn_cache_lock);
+						cs_log("ERROR: NO added HASH to agn-cache!!");
+						return;
+					}
+				}
+				else
+				{
+					if (result_agn->caid == er->caid)
+						result_agn->count++;
+				}
+				SAFE_RWLOCK_UNLOCK(&agn_cache_lock);
+			}
+		}
+
+		if (whitelisted)
+		{
+			uint64_t cacheex_srcid = cacheex_node_id(er->cacheex_srcid);
+			AGN *result_agn;
+			SAFE_RWLOCK_WRLOCK(&agn_cache_lock);
+
+			result_agn = find_hash_table_matcher(&ht_agn_cache, &cacheex_srcid, sizeof(cacheex_srcid), &compare_agn, &cacheex_srcid);
+			if (!result_agn){
+				if (cs_malloc(&result_agn, sizeof(AGN)))
+				{
+					result_agn->caid = er->caid;
+					result_agn->count = 1;
+					result_agn->node_id = cacheex_node_id(er->cacheex_srcid);
+
+					add_hash_table_matcher(&ht_agn_cache, &result_agn->ht_agn_node, result_agn, &cacheex_srcid, sizeof(cacheex_srcid));
+				}
+				else
+				{
+					SAFE_RWLOCK_UNLOCK(&agn_cache_lock);
+					SAFE_RWLOCK_UNLOCK(&cache_lock);
+					SAFE_RWLOCK_UNLOCK(&cache_lock);
+					cs_log("ERROR: NO added HASH to agn-cache!!");
+					return;
+				}
+			}
+			else
+			{
+				if (result_agn->caid == er->caid)
+					result_agn->count++;
+			}
+			SAFE_RWLOCK_UNLOCK(&agn_cache_lock);
+		}
+	}
+#endif
 	// update if answered from csp/cacheex/local_proxy
 	if(er->from_cacheex) cw->cacheex = 1;
 	if(er->from_csp) cw->csp = 1;
@@ -775,7 +1372,7 @@ void add_cache(ECM_REQUEST *er)
 		cw->localgenerated = 1;
 		er->localgenerated = 1;
 		// to favorite CWs with this flag while sorting
-		if(cw->count < 0x0F000000)
+		if(!(cw->count & 0x0F000000))
 		{
 			cw->count |= 0x0F000000;
 			lg_cache_size++;
@@ -789,17 +1386,62 @@ void add_cache(ECM_REQUEST *er)
 
 	// always update group and counter
 	cw->grp |= er->grp;
-	cw->count++;
+#ifdef CS_CACHEEX_AIO
+	if (!cxSameSrcid)
+	{
+		if (!cw->dont_use)
+		{
+			if (er->cacheex_src != NULL)
+			{
+				if (er->cacheex_src->account && er->cacheex_src->account->cacheex.cw_multiplier > 1)
+				{
+					cw->count += er->cacheex_src->account->cacheex.cw_multiplier;
+				}
+				else if (er->cacheex_src->reader && er->cacheex_src->reader->cacheex.cw_multiplier > 1)
+				{
+					cw->count += er->cacheex_src->reader->cacheex.cw_multiplier;
+				}
+				else
+				{
+					cw->count++;
+				}
+			}
+			else
+			{
+#endif
+				cw->count++;
+#ifdef CS_CACHEEX_AIO
+			}
+		}
+	}
+	else
+	{
+		cs_log_dbg(D_CACHEEX, "got CW with same src-id: %" PRIu64 "X - hop1-id: %" PRIu64 "X - cw-count not increased\n", cacheex_node_id(er->cacheex_srcid), cacheex_node_id(ll_has_elements(er->csp_lastnodes)));
+		SAFE_RWLOCK_UNLOCK(&cache_lock);
+		return;
+	}
+#endif
 
 #ifdef CS_CACHEEX_AIO
 	// add count to er for checking @ cacheex_push
-	er->cw_count += cw->count;
+	if (!cw->dont_use)
+	{
+		er->cw_count += cw->count;
+	}
 #endif
 	// sort cw_list by counter (DESC order)
 	if(cw->count>1)
 		sort_list(&result->ll_cw, count_sort);
 
 #ifdef CS_CACHEEX_AIO
+	// dont push CWs flagged as dont_use
+	if (cw->dont_use && cfg.cacheex_drop_block_or_not_allowlisted)
+	{
+		cs_log_dbg(D_CACHEEX, "cacheex: push denied, CW marked as dont use");
+		SAFE_RWLOCK_UNLOCK(&cache_lock);
+		return;
+	}
+
 	// dont push not flagged CWs - global
 	if(!er->localgenerated &&
 		(
@@ -897,6 +1539,9 @@ void cleanup_cache(bool force)
 	CW *cw;
 	struct s_pushclient *pc, *nxt;
 	node *i,*i_next,*j,*j_next;
+#ifdef CS_CACHEEX_AIO
+	CPS *result_cps;
+#endif
 
 	struct timeb now;
 	int64_t gone_first, gone_upd;
@@ -905,6 +1550,9 @@ void cleanup_cache(bool force)
 		{ return; }
 
 	SAFE_RWLOCK_WRLOCK(&cache_lock);
+#ifdef CS_CACHEEX_AIO
+	SAFE_RWLOCK_WRLOCK(&cps_cache_lock);
+#endif
 
 	i = get_first_node_list(&ll_cache);
 	while(i)
@@ -946,9 +1594,18 @@ void cleanup_cache(bool force)
 						pc = nxt;
 					}
 #ifdef CS_CACHEEX_AIO
-					if(cw->count >= 0x0F000000)
+					if(cw->count & 0x0F000000)
 					{
 						lg_cache_size--;
+					}
+
+					result_cps = find_hash_table_matcher(&ht_cps_cache, &ecmhash->cpsmerged, sizeof(ecmhash->cpsmerged), &compare_cps, &ecmhash->cpsmerged);
+					if (result_cps != NULL)
+					{
+						if (result_cps->csp_hash == ecmhash->csp_hash)
+						{
+							remove_elem_hash_table(&ht_cps_cache, &result_cps->ht_cps_node);
+						}
 					}
 #endif
 					remove_elem_list(&ecmhash->ll_cw, &cw->ll_node);
@@ -966,9 +1623,126 @@ void cleanup_cache(bool force)
 		i = i_next;
 	}
 	SAFE_RWLOCK_UNLOCK(&cache_lock);
+#ifdef CS_CACHEEX_AIO
+	SAFE_RWLOCK_UNLOCK(&cps_cache_lock);
+#endif
 }
 
 #ifdef CS_CACHEEX_AIO
+// - oscam.cachematch
+//Format:
+//caid:provid:srvid=caid:provid:srvid
+static struct s_cache_matcher *cache_matcher_read_int(void)
+{
+	FILE *fp = open_config_file(cs_cache_matcher);
+	if (!fp)
+	{
+		char filename[256];
+		get_config_filename(filename, sizeof(filename), cs_cache_matcher);
+		cs_log("oscam.cachematch: open failed for %s (errno=%d %s)", filename, errno, strerror(errno));
+		return NULL;
+	}
+
+	char token[1024];
+
+	int32_t i, ret, count = 0;
+	struct s_cache_matcher *new_cache_matcher = NULL, *entry, *last = NULL;
+	uint32_t line = 0;
+
+	while (fgets(token, sizeof(token), fp))
+	{
+		line++;
+		if (strlen(token) <= 1) { continue; }
+		if (token[0] == '#' || token[0] == '/') { continue; }
+
+		int32_t len = (int32_t)strlen(token);
+		for (i = 0; i <= len; i++)
+		{
+			if (token[i] == ' ')
+			{
+				memmove(&token[i], &token[i+1], (size_t)(len - i + 1));
+				len--;
+				i--;
+			}
+			if (token[i] == ':' && (token[i+1] == ':' || token[i+1] == '=' || token[i+1] == '\0'))
+			{
+				memmove(&token[i+2], &token[i+1], (size_t)(len - i + 1));
+				len++;
+				token[i+1] = '0';
+			}
+
+			if (token[i] == '#' || token[i] == '/')
+			{
+				token[i] = '\0';
+				break;
+			}
+		}
+
+		uint32_t caid = 0, srvid = 0, to_caid = 0, to_srvid = 0,  provid = 0, to_provid = 0;
+
+		cs_log("oscam.cachematch: line %u: %s", line, token);
+		ret = sscanf(token, "%04X:%06X:%04X=%04X:%06X:%04X", &caid, &provid, &srvid, &to_caid, &to_provid, &to_srvid);
+
+		if (ret < 6)
+		{
+			cs_log("oscam.cachematch: invalid format on line %u: %s", line, token);
+			continue;
+		}
+
+		if (!cs_malloc(&entry, sizeof(struct s_cache_matcher)))
+		{
+			fclose(fp);
+			return new_cache_matcher;
+		}
+		count++;
+		entry->line = line;
+		entry->caid = caid;
+		entry->provid = provid;
+		entry->srvid = srvid;
+		entry->to_caid = to_caid;
+		entry->to_provid = to_provid;
+		entry->to_srvid = to_srvid;
+
+		cs_log("oscam.cachematch: %04X:%06X:%04X=%04X:%06X:%04X",entry->caid, entry->provid, entry->srvid, entry->to_caid, entry->to_provid, entry->to_srvid);
+
+		if (!new_cache_matcher)
+		{
+			new_cache_matcher = entry;
+			last = new_cache_matcher;
+		}
+		else
+		{
+			last->next = entry;
+			last = entry;
+		}
+	}
+
+	if (count)
+	{
+		cs_log("oscam.cachematch: %d entries read from %s", count, cs_cache_matcher);
+	}
+
+	fclose(fp);
+
+	return new_cache_matcher;
+}
+
+void cache_load_config_file(void)
+{
+	struct s_cache_matcher *entry, *old_list;
+
+	old_list = cfg.cache_matcher;
+	cfg.cache_matcher = cache_matcher_read_int();
+
+	while (old_list)
+	{
+		entry = old_list->next;
+		NULLFREE(old_list);
+		old_list = entry;
+	}
+}
+
+
 void cacheex_get_srcnodeid(ECM_REQUEST *er, uint8_t *remotenodeid)
 {
 	uint8_t *data;

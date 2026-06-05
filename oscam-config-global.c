@@ -12,6 +12,21 @@
 #include "oscam-string.h"
 #ifdef CS_CACHEEX_AIO
 #include "module-cacheex.h"
+#include "oscam-hashtable.h"
+#include "oscam-cache.h"
+extern hash_table ht_bl_cache;
+extern pthread_rwlock_t bl_cache_lock;
+extern hash_table ht_wl_cache;
+extern pthread_rwlock_t wl_cache_lock;
+
+typedef struct cacheex_hashtable_nodelist
+{
+	uint16_t					caid;
+	uint64_t					nodeid;
+	uint8_t						autodetected;
+	uint64_t					count;
+	node						ht_node;
+} CX_HT_NL;
 #endif
 #define cs_conf "oscam.conf"
 
@@ -19,6 +34,26 @@
 #define DEFAULT_HTTP_ALLOW "127.0.0.1,192.168.0.0-192.168.255.255,10.0.0.0-10.255.255.255,172.16.0.0-172.31.255.255,::1"
 #define DEFAULT_HTTP_MAX_REQUEST_SIZE 102400
 #define MIN_HTTP_MAX_REQUEST_SIZE 1024
+
+#ifdef CS_CACHEEX_AIO
+static void ecmheaderwhitelist_fn(const char *token, char *value, void *setting, FILE *f)
+{
+	struct s_config *conf = setting;
+	if(value)
+	{
+		if(cs_strlen(value))
+			chk_ecm_hdr_whitelist(value, &conf->ecm_hdr_whitelist, 0);
+		else
+			ecm_hdr_whitelist_clear(&conf->ecm_hdr_whitelist);
+		return;
+	}
+
+	value = mk_t_ecm_hdr_whitelist(&conf->ecm_hdr_whitelist);
+	if(cs_strlen(value) > 0 || cfg.http_full_cfg)
+		{ fprintf_conf(f, token, "%s\n", value); }
+	free_mk_t(value);
+}
+#endif
 
 static void disablelog_fn(const char *token, char *value, void *UNUSED(setting), FILE *f)
 {
@@ -289,6 +324,227 @@ void cacheex_hitvaluetab_fn(const char *token, char *value, void *setting, FILE 
 		free_mk_t(value);
 	}
 }
+
+#ifdef CS_CACHEEX_AIO
+void cacheex_block_nodes_list_fn(const char *token, char *value, void *setting, FILE *f)
+{
+	CX_NL *blocklist = setting;
+
+	if (value)
+	{
+		if (cs_strlen(value))
+		{
+			chk_cacheex_nodelist(value, blocklist);
+
+			if (!cfg.ll_cacheex_blocklist)
+			{
+				cfg.ll_cacheex_blocklist = ll_create("ll_cacheex_blocklist");
+			}
+			else
+			{
+				ll_clear(cfg.ll_cacheex_blocklist);
+			}
+
+			int32_t j = 0;
+			for (j = 0; j < blocklist->cxnlnum; j++)
+			{
+				CX_NL_DATA *bl_data = &blocklist->cxnldata[j];
+				ll_append(cfg.ll_cacheex_blocklist, bl_data);
+			}
+		}
+		else
+		{
+			cacheex_nodelist_clear(blocklist);
+		}
+
+		return;
+	}
+
+	if (blocklist->cxnlnum || cfg.http_full_cfg)
+	{
+		value = mk_t_cacheex_nodes_list(blocklist);
+		fprintf_conf(f, token, "%s\n", value);
+		return;
+	}
+	free_mk_t(value);
+}
+
+void cacheex_wl_nodes_caid_list_fn(const char *token, char *value, void *setting, FILE *f)
+{
+	CX_NL_CAID *whitelist = setting;
+
+	if (value)
+	{
+		if (cs_strlen(value))
+		{
+			chk_cacheex_nodelist_caid(value, whitelist);
+
+			// ht wl
+			tommy_hashlin_foreach(&ht_wl_cache, free);
+			tommy_hashlin_done(&ht_wl_cache);
+			tommy_hashlin_init(&ht_wl_cache);
+
+			if (!cfg.ll_cacheex_wl_nodes_caid)
+			{
+				cfg.ll_cacheex_wl_nodes_caid = ll_create("ll_cacheex_wl_nodes_caid");
+			}
+			else
+			{
+				ll_clear_data(cfg.ll_cacheex_wl_nodes_caid);
+			}
+
+			int32_t j = 0;
+			for (j = 0; j < whitelist->cxnlnum; j++)
+			{
+				CX_NL_DATA_CAID *wl_data = &whitelist->cxnldata[j];
+				CX_HT_NL *wl;
+
+				if (cs_malloc(&wl, sizeof(CX_HT_NL)))
+				{
+					wl->caid = wl_data->caid;
+					wl->nodeid = wl_data->nodeid;
+					wl->autodetected = 0;
+					wl->count = 0;
+					tommy_hashlin_insert(&ht_wl_cache, &wl->ht_node, wl, tommy_hash_u32(0, &wl->nodeid, sizeof(wl->nodeid)));
+
+					CAIDTAB_DATA *caid_list;
+
+					if (!cs_malloc(&caid_list, sizeof(CAIDTAB_DATA)))
+					{
+						return;
+					}
+					caid_list->caid = wl_data->caid;
+
+					if (!ll_contains_data(cfg.ll_cacheex_wl_nodes_caid, caid_list, sizeof(CAIDTAB_DATA)))
+					{
+						CAIDTAB_DATA *caid_list_data;
+
+						if (!cs_malloc(&caid_list_data, sizeof(CAIDTAB_DATA)))
+						{
+							return;
+						}
+						caid_list_data->caid = wl_data->caid;
+						ll_append(cfg.ll_cacheex_wl_nodes_caid, caid_list_data);
+					}
+
+					NULLFREE(caid_list);
+				}
+			}
+		}
+		else
+		{
+			cacheex_nodelist_caid_clear(whitelist);
+		}
+
+		return;
+	}
+
+	if (whitelist->cxnlnum || cfg.http_full_cfg)
+	{
+		value = mk_t_cacheex_nodes_caid_list(whitelist);
+		fprintf_conf(f, token, "%s\n", value);
+		return;
+	}
+	free_mk_t(value);
+}
+
+void cacheex_bl_nodes_caid_list_fn(const char *token, char *value, void *setting, FILE *f)
+{
+	CX_NL_CAID *blocklist = setting;
+
+	if (value)
+	{
+		if (cs_strlen(value))
+		{
+			chk_cacheex_nodelist_caid(value, blocklist);
+
+			// ht bl
+			tommy_hashlin_foreach(&ht_bl_cache, free);
+			tommy_hashlin_done(&ht_bl_cache);
+			tommy_hashlin_init(&ht_bl_cache);
+
+			int32_t j = 0;
+			for (j = 0; j < blocklist->cxnlnum; j++)
+			{
+				if (cfg.cacheex_bl_nodes_caid_limit > 0
+					&& tommy_hashlin_count(&ht_bl_cache) >= cfg.cacheex_bl_nodes_caid_limit)
+				{
+					cs_log_dbg(D_CACHEEX, "cacheex_bl_nodes_caid_limit reached (%u), skipping remaining blocklist entries",
+						cfg.cacheex_bl_nodes_caid_limit);
+					break;
+				}
+				CX_NL_DATA_CAID *bl_data = &blocklist->cxnldata[j];
+				CX_HT_NL *bl;
+				if (cs_malloc(&bl, sizeof(CX_HT_NL)))
+				{
+					bl->caid = bl_data->caid;
+					bl->nodeid = bl_data->nodeid;
+					bl->autodetected = 0;
+					bl->count = 0;
+					tommy_hashlin_insert(&ht_bl_cache, &bl->ht_node, bl, tommy_hash_u32(0, &bl->nodeid, sizeof(bl->nodeid)));
+				}
+			}
+		}
+		else
+		{
+			cacheex_nodelist_caid_clear(blocklist);
+		}
+
+		return;
+	}
+
+	if (blocklist->cxnlnum || cfg.http_full_cfg)
+	{
+		value = mk_t_cacheex_nodes_caid_list(blocklist);
+		fprintf_conf(f, token, "%s\n", value);
+		return;
+	}
+	free_mk_t(value);
+}
+
+void cacheex_wl_nodes_list_fn(const char *token, char *value, void *setting, FILE *f)
+{
+	CX_NL *whitelist = setting;
+
+	if (value)
+	{
+		if (cs_strlen(value))
+		{
+			chk_cacheex_nodelist(value, whitelist);
+
+			if (!cfg.ll_cacheex_whitelist)
+			{
+				cfg.ll_cacheex_whitelist = ll_create("ll_cacheex_whitelist");
+			}
+			else
+			{
+				ll_clear(cfg.ll_cacheex_whitelist);
+			}
+
+			int32_t j = 0;
+			for (j = 0; j < whitelist->cxnlnum; j++)
+			{
+				CX_NL_DATA *bl_data = &whitelist->cxnldata[j];
+				ll_append(cfg.ll_cacheex_whitelist, bl_data);
+			}
+		}
+		else
+		{
+			cacheex_nodelist_clear(whitelist);
+		}
+
+		return;
+	}
+
+	if (whitelist->cxnlnum || cfg.http_full_cfg)
+	{
+		value = mk_t_cacheex_nodes_list(whitelist);
+		fprintf_conf(f, token, "%s\n", value);
+		return;
+	}
+	free_mk_t(value);
+}
+#endif
 #endif
 
 #ifdef __CYGWIN__
@@ -424,6 +680,11 @@ static const struct config_list global_opts[] =
 	DEF_OPT_INT8("disablecrccws"                   , OFS(disablecrccws)                 , 0),
 	DEF_OPT_FUNC("disablecrccws_only_for"          , OFS(disablecrccws_only_for)        , chk_ftab_fn),
 #ifdef CS_CACHEEX_AIO
+	DEF_OPT_UINT8("enablecrccws"                   , OFS(enablecrccws)                  , 0),
+	DEF_OPT_FUNC("enablecrccws_only_for"           , OFS(enablecrccws_only_for)         , chk_ftab_fn),
+	DEF_OPT_UINT8("dropbadcws"            		   , OFS(dropbadcws)                    , 0),
+	DEF_OPT_UINT8("ecm_hdr_whitelist_global"       , OFS(ecm_hdr_whitelist_global)      , 0),
+	DEF_OPT_FUNC("ecm_hdr_whitelist"               , 0                                  , ecmheaderwhitelist_fn),
 	DEF_OPT_INT8("cacheex_srcname_webif"           , OFS(cacheex_srcname_webif)         , 0),
 #endif
 	DEF_LAST_OPT
@@ -674,7 +935,8 @@ static bool cache_should_save_fn(void *UNUSED(var))
 	return cfg.delay > CS_DELAY || cfg.max_cache_time != DEFAULT_MAX_CACHE_TIME
 #ifdef CS_CACHEEX
 #ifdef CS_CACHEEX_AIO
-			|| cfg.cw_cache_size > 0 || cfg.cw_cache_memory > 0 || cfg.cw_cache_settings.cwchecknum || cfg.ecm_cache_size > 0
+			|| cfg.cw_cache_size > 0 || cfg.cw_cache_memory > 0 || cfg.cacheex_block_fakecws_entropy || cfg.cacheex_block_fakecws_entropy_half || cfg.cacheex_block_fakecws_entropy_full
+			|| cfg.cw_min_time.cvnum > 0 || cfg.cw_min_time_for_proxy || cfg.cw_cache_settings.cwchecknum || cfg.ecm_cache_size > 0
 			|| cfg.ecm_cache_memory > 0 || cfg.ecm_cache_droptime > 0 || cfg.cacheex_dropdiffs > 0 || cfg.cacheex_push_lg_groups
 			|| cfg.cacheex_lg_only_remote_settings != 1 || cfg.cacheex_localgenerated_only > 0 || cfg.cacheex_localgenerated_only_caidtab.ctnum
 			|| cfg.cacheex_lg_only_tab.nfilts || cfg.cacheex_lg_only_in_aio_only > 0 || cfg.cacheex_localgenerated_only_in > 0
@@ -706,6 +968,8 @@ static const struct config_list cache_opts[] =
 	DEF_OPT_UINT32("ecm_cache_size"                   , OFS(ecm_cache_size)                        , 0),
 	DEF_OPT_UINT32("ecm_cache_memory"                 , OFS(ecm_cache_memory)                      , 0),
 	DEF_OPT_INT32("ecm_cache_droptime"                , OFS(ecm_cache_droptime)                    , 0),
+	DEF_OPT_FUNC("cw_min_time"                        , OFS(cw_min_time)                           , caidvaluetab_fn),
+	DEF_OPT_UINT8("cw_min_time_for_proxy"             , OFS(cw_min_time_for_proxy)                 , 0),
 #endif
 	DEF_OPT_INT32("max_hit_time"                      , OFS(max_hitcache_time)                     , DEFAULT_MAX_HITCACHE_TIME),
 	DEF_OPT_FUNC("wait_time"                          , OFS(cacheex_wait_timetab)                  , cacheex_valuetab_fn),
@@ -724,6 +988,35 @@ static const struct config_list cache_opts[] =
 	DEF_OPT_FUNC_X("cacheex_lg_only_in_tab"           , OFS(cacheex_lg_only_in_tab)                , ftab_fn, FTAB_ACCOUNT),
 	DEF_OPT_FUNC("cacheex_ecm_filter"                 , OFS(cacheex_filter_caidtab)                , cacheex_hitvaluetab_fn),
 	DEF_OPT_FUNC("cacheex_ecm_filter_aio"             , OFS(cacheex_filter_caidtab_aio)            , cacheex_hitvaluetab_fn),
+	DEF_OPT_UINT8("cacheex_block_fakecws_entropy"     , OFS(cacheex_block_fakecws_entropy)         , 0),
+	DEF_OPT_FLOAT("cacheex_block_fakecws_entropy_full", OFS(cacheex_block_fakecws_entropy_full)    , 0),
+	DEF_OPT_FLOAT("cacheex_block_fakecws_entropy_half", OFS(cacheex_block_fakecws_entropy_half)    , 0),
+	DEF_OPT_UINT8("cacheex_block_nodes"               , OFS(cacheex_block_nodes)                   , 0),
+	DEF_OPT_UINT8("cacheex_block_nodes_cw_block"      , OFS(cacheex_block_nodes_cw_block)          , 0),
+	DEF_OPT_UINT8("cacheex_block_nodes_anywhere"      , OFS(cacheex_block_nodes_anywhere)          , 0),
+	DEF_OPT_INT32("cacheex_block_nodes_time"          , OFS(cacheex_block_nodes_time)              , 0),
+	DEF_OPT_FUNC("cacheex_block_nodes_list"           , OFS(cacheex_block_nodes_list)              , cacheex_block_nodes_list_fn),
+	DEF_OPT_UINT8("cacheex_wl_nodes_caid"             , OFS(cacheex_wl_nodes_caid)                 , 0),
+	DEF_OPT_UINT8("cacheex_wl_nodes_caid_prio"        , OFS(cacheex_wl_nodes_caid_prio)            , 0),
+	DEF_OPT_FUNC("cacheex_wl_nodes_caid_list"         , OFS(cacheex_wl_nodes_caid_list)            , cacheex_wl_nodes_caid_list_fn),
+	DEF_OPT_UINT8("cacheex_bl_nodes_caid"             , OFS(cacheex_bl_nodes_caid)                 , 0),
+	DEF_OPT_FUNC("cacheex_bl_nodes_caid_list"         , OFS(cacheex_bl_nodes_caid_list)            , cacheex_bl_nodes_caid_list_fn),
+	DEF_OPT_UINT8("cacheex_bl_nodes_caid_anywhere"    , OFS(cacheex_bl_nodes_caid_anywhere)        , 0),
+	DEF_OPT_UINT8("cacheex_bl_nodes_caid_autodetect"  , OFS(cacheex_bl_nodes_caid_autodetect)      , 0),
+	DEF_OPT_UINT32("cacheex_bl_nodes_caid_limit"      , OFS(cacheex_bl_nodes_caid_limit)           , 10000),
+	DEF_OPT_UINT8("cacheex_wl_nodes"                  , OFS(cacheex_wl_nodes)                      , 0),
+	DEF_OPT_FUNC("cacheex_wl_nodes_list"              , OFS(cacheex_wl_nodes_list)                 , cacheex_wl_nodes_list_fn),
+	DEF_OPT_UINT8("cacheex_drop_block_or_not_allowlisted" , OFS(cacheex_drop_block_or_not_allowlisted) , 0),
+	DEF_OPT_UINT8("cacheex_global_maxhop"             , OFS(cacheex_global_maxhop)                 , 0),
+	DEF_OPT_INT8("cacheex_maxhop"                     , OFS(cacheex_maxhop)                        , 0),
+	DEF_OPT_INT8("cacheex_maxhop_lg"                  , OFS(cacheex_maxhop_lg)                     , 0),
+	DEF_OPT_FUNC("cacheex_maxhop_caid"                , OFS(cacheex_maxhop_per_caid)               , caidvaluetab_fn),
+	DEF_OPT_FUNC("cacheex_maxhop_lg_caid"             , OFS(cacheex_maxhop_lg_per_caid)            , caidvaluetab_fn),
+	DEF_OPT_FUNC("cw_min_time"                        , OFS(cw_min_time)                           , caidvaluetab_fn),
+	DEF_OPT_UINT8("cw_min_time_for_proxy"             , OFS(cw_min_time_for_proxy)                 , 0),
+	DEF_OPT_UINT8("cacheex_nodeid_change_detect"      , OFS(cacheex_nodeid_change_detect)          , 0),
+	DEF_OPT_INT32("cacheex_nodeid_check_time"         , OFS(cacheex_nodeid_check_time)             , 24),
+	DEF_OPT_INT32("cacheex_nodeid_display_time"       , OFS(cacheex_nodeid_display_time)           , 24),
 #endif
 	DEF_OPT_INT32("csp_port"                          , OFS(csp_port)                              , 0),
 	DEF_OPT_FUNC("csp_serverip"                       , OFS(csp_srvip)                             , serverip_fn),
@@ -734,6 +1027,7 @@ static const struct config_list cache_opts[] =
 	DEF_OPT_UINT8("wait_until_ctimeout"               , OFS(wait_until_ctimeout)                   , 0),
 	DEF_OPT_UINT8("csp_block_fakecws"                 , OFS(csp.block_fakecws)                     , 0),
 #ifdef CS_CACHEEX_AIO
+	DEF_OPT_UINT8("cacheex_cwcheck_disable_lg_prio"   , OFS(cacheex_cwcheck_disable_lg_prio)       , 0),
 	DEF_OPT_FUNC("cacheex_nopushafter"                , OFS(cacheex_nopushafter_tab)               , caidvaluetab_fn),
 	DEF_OPT_UINT8("waittime_block_start"              , OFS(waittime_block_start)                  , 0),
 	DEF_OPT_INT32("waittime_block_time"               , OFS(waittime_block_time)                   , 0),
@@ -1425,6 +1719,9 @@ void config_free(void)
 #ifdef CS_CACHEEX
 #ifdef CS_CACHEEX_AIO
 	cwcheckvaluetab_clear(&cfg.cw_cache_settings);
+	caidvaluetab_clear(&cfg.cw_min_time);
+	ftab_clear(&cfg.enablecrccws_only_for);
+	ecm_hdr_whitelist_clear(&cfg.ecm_hdr_whitelist);
 #endif
 	caidvaluetab_clear(&cfg.cacheex_mode1_delay_tab);
 #ifdef CS_CACHEEX_AIO

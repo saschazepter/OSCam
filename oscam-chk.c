@@ -10,10 +10,16 @@
 #include "oscam-string.h"
 #include "module-stat.h"
 #include "oscam-reader.h"
-
-#define CS_NANO_CLASS 0xE2
-#define OK    1
-#define ERROR 0
+#ifdef CS_CACHEEX_AIO
+#include <math.h>
+#endif
+#define CS_NANO_CLASS	0xE2
+#define OK				1
+#define ERROR			0
+#define CW_LEN			16
+#define EVEN_FLAG		0x80
+#define ODD_FLAG		0x81
+#define F0_MARKER		0xF0
 
 uint32_t get_fallbacktimeout(uint16_t caid)
 {
@@ -1052,7 +1058,11 @@ int32_t matching_reader(ECM_REQUEST *er, struct s_reader *rdr)
 	}
 
 	// ECM Header Check
+#ifdef CS_CACHEEX_AIO
+	if (cfg.ecm_hdr_whitelist_global && cfg.ecm_hdr_whitelist.ehdata && er->ecmlen)
+#else
 	if(rdr->ecm_hdr_whitelist.ehdata && er->ecmlen)
+#endif
 	{
 		int8_t byteok = 0;
 		int8_t entryok = 0;
@@ -1062,10 +1072,17 @@ int32_t matching_reader(ECM_REQUEST *er, struct s_reader *rdr)
 		int32_t i = 0;
 		int8_t skip = 0;
 		int32_t r;
-
+#ifdef CS_CACHEEX_AIO
+		for(r = 0; r < cfg.ecm_hdr_whitelist.ehnum; r++)
+#else
 		for(r = 0; r < rdr->ecm_hdr_whitelist.ehnum; r++)
+#endif
 		{
+#ifdef CS_CACHEEX_AIO
+			ECM_HDR_WHITELIST_DATA *tmp = &cfg.ecm_hdr_whitelist.ehdata[r];
+#else
 			ECM_HDR_WHITELIST_DATA *tmp = &rdr->ecm_hdr_whitelist.ehdata[r];
+#endif
 			skip = 0;
 			byteok = 0;
 			entryok = 0;
@@ -1217,41 +1234,78 @@ int32_t chk_is_null_CW(uint8_t cw[])
  **/
 int8_t is_halfCW_er(ECM_REQUEST *er)
 {
-	if(caid_is_videoguard(er->caid) && (er->caid != 0x09C7 && er->caid != 0x09EF))
-		{ return 1; }
+	if (!er) { return 0; }
+	if (caid_is_videoguard(er->caid) && (er->caid != 0x09C7 && er->caid != 0x09EF)) { return 1; }
 	return 0;
 }
 
 /**
- * Check for wrong half CWs
- **/
-int8_t chk_halfCW(ECM_REQUEST *er, uint8_t *cw)
+ * Check for HALF CWs
+ *
+ * Return values:
+ *  -1: Invalid input or not applicable
+ *   0: Wrong CW format
+ *   1: Correct CW format
+ */
+int8_t chk_halfCW(ECM_REQUEST *er, const uint8_t *cw, size_t cw_len)
 {
-	if(is_halfCW_er(er) && cw)
+	if (!er || !cw || cw_len < CW_LEN) { return -1; }
+	if (!is_halfCW_er(er)) { return -1; }
+
+	uint8_t tmp[CW_LEN];
+	memcpy(tmp, cw, CW_LEN);
+
+	const uint8_t oe = get_odd_even(er);
+	if (oe != EVEN_FLAG && oe != ODD_FLAG)
 	{
-		uint8_t cw15 = cw[15];
-		if(get_odd_even(er) == 0x80 && cw[15] == 0xF0) { cw[15] = 0; }
-
-		int8_t part1 = checkCWpart(cw, 0);
-		int8_t part2 = checkCWpart(cw, 1);
-
-		// check for correct half cw format
-		if(part1 && part2){ cw[15] = cw15; return 0; }
-
-		// check for correct cw position
-		if((get_odd_even(er) == 0x80 && part1 && !part2) // xxxxxxxx00000000
-			||(get_odd_even(er) == 0x81 && !part1 && part2)) // 00000000xxxxxxxx
-		{
-			return 1;
-		}
-
-		cw[15] = cw15;
-		return 0; // not correct swapped cw
+		cs_log_dbg(D_TRACE, "Invalid odd/even flag: 0x%02X", oe);
+		return -1;
 	}
-	else
-	{
-		return 1;
-	}
+
+	if (oe == EVEN_FLAG && tmp[15] == F0_MARKER) { tmp[15] = 0x00; }
+
+	const int8_t part1 = checkCWpart(tmp, 0);
+	const int8_t part2 = checkCWpart(tmp, 1);
+
+	if (part1 && part2) { return 0; }
+
+	// EVEN -> xxxxxxxx00000000  (part1=1, part2=0)
+	// ODD  -> 00000000xxxxxxxx  (part1=0, part2=1)
+	if ((oe == EVEN_FLAG &&  part1 && !part2) ||
+			(oe == ODD_FLAG  && !part1 &&  part2)) { return 1; }
+
+	return 0;
+}
+
+/**
+ * Check for ecm request that expects FULL CW format
+ */
+int8_t is_fullCW_er(ECM_REQUEST *er)
+{
+	if (!er) { return 0; }
+	return !is_halfCW_er(er);
+}
+
+/**
+ * Check for FULL CWs
+ *
+ * Return values:
+ *  -1: Invalid input or not applicable
+ *   0: Wrong CW format
+ *   1: Correct CW format
+ */
+int8_t chk_fullCW(ECM_REQUEST *er, const uint8_t *cw, size_t cw_len)
+{
+	if (!is_fullCW_er(er) || !cw) { return -1; }
+	if (cw_len < CW_LEN) { return -1; }
+
+	uint8_t tmp[CW_LEN];
+	memcpy(tmp, cw, CW_LEN);
+
+	const int8_t part1 = checkCWpart(tmp, 0);
+	const int8_t part2 = checkCWpart(tmp, 1);
+
+	return (part1 && part2) ? 1 : 0;
 }
 
 /**
@@ -1288,7 +1342,7 @@ uint16_t caidvaluetab_get_value(CAIDVALUETAB *cv, uint16_t caid, uint16_t defaul
 int32_t chk_is_fakecw(uint8_t *cw)
 {
 	uint32_t i, is_fakecw = 0;
-	uint32_t idx = ((cw[0] & 0xF) << 4) | (cw[8] & 0xF);
+	uint32_t idx = fakecw_bucket_index(cw);
 
 	cs_readlock(__func__, &config_lock);
 
@@ -1306,6 +1360,55 @@ int32_t chk_is_fakecw(uint8_t *cw)
 }
 
 #ifdef CS_CACHEEX_AIO
+uint8_t chk_is_fakecw_entropy(uint8_t *cw)
+{
+	if (cfg.cacheex_block_fakecws_entropy_half > 0 || cfg.cacheex_block_fakecws_entropy_full > 0)
+	{
+		uint8_t len = 16;
+		uint16_t i;
+		double H = 0;
+		uint16_t hist[256] = { 0 };
+
+		char cwstr[33];
+		cs_hexdump(0, cw, 16, cwstr, sizeof(cwstr));
+
+		for (i = 0; i < len; i++)
+		{
+			hist[cw[i]]++;
+		}
+
+		for (i = 0; i < 256; i++)
+		{
+			if (hist[i])
+			{
+				double p = (double)hist[i] / len;
+				H -= p * log2(p);
+			}
+		}
+
+		 // full
+        if (checkCWpart(cw, 0) && checkCWpart(cw, 1))
+        {
+            if (H < cfg.cacheex_block_fakecws_entropy_full)
+            {
+                cs_log("[low_entropy] FULL CW %s - entropy: %lf < %f\n\n", cwstr, H, cfg.cacheex_block_fakecws_entropy_full);
+				return 1;
+            }
+        }
+        // half
+        else
+        {
+            if (H < cfg.cacheex_block_fakecws_entropy_half)
+            {
+                cs_log("[low_entropy] HALF CW %s - entropy: %lf < %f\n\n", cwstr, H, cfg.cacheex_block_fakecws_entropy_half);
+				return 1;
+            }
+        }
+	}
+
+	return 0;
+}
+
 bool chk_nopushafter(uint16_t caid, CAIDVALUETAB *cv, int32_t ecm_time)
 {
 	uint16_t npa_time = caidvaluetab_get_value(cv, caid, 0);

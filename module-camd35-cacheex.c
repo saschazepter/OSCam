@@ -11,6 +11,7 @@
 #include "oscam-cache.h"
 #include "oscam-client.h"
 #include "oscam-ecm.h"
+#include "oscam-time.h"
 #include "oscam-string.h"
 #include "oscam-reader.h"
 #ifdef CS_CACHEEX_AIO
@@ -1142,7 +1143,7 @@ static int32_t camd35_cacheex_push_chk(struct s_client *cl, ECM_REQUEST *er)
 	uint8_t *node;
 	while((node = ll_li_next(li)))
 	{
-		cs_log_dbg(D_CACHEEX, "cacheex: check node %" PRIu64 "X == %" PRIu64 "X ?", cacheex_node_id(node), cacheex_node_id(remote_node));
+		// cs_log_dbg(D_CACHEEX, "cacheex: check node %" PRIu64 "X == %" PRIu64 "X ?", cacheex_node_id(node), cacheex_node_id(remote_node));
 		if(memcmp(node, remote_node, 8) == 0)
 		{
 			break;
@@ -1378,7 +1379,7 @@ static void camd35_cacheex_push_in(struct s_client *cl, uint8_t *buf)
 			return;
 		}
 #endif
-		cs_log_dbg(D_CACHEEX, "cacheex: received %d nodes %s", (int32_t)count, username(cl));
+		// cs_log_dbg(D_CACHEEX, "cacheex: received %d nodes %s", (int32_t)count, username(cl));
 		if (er){
 			er->csp_lastnodes = ll_create("csp_lastnodes");
 		}
@@ -1390,7 +1391,7 @@ static void camd35_cacheex_push_in(struct s_client *cl, uint8_t *buf)
 			ofs += 8;
 			ll_append(er->csp_lastnodes, data);
 			count--;
-			cs_log_dbg(D_CACHEEX, "cacheex: received node %" PRIu64 "X %s", cacheex_node_id(data), username(cl));
+			// cs_log_dbg(D_CACHEEX, "cacheex: received node %" PRIu64 "X %s", cacheex_node_id(data), username(cl));
 		}
 
 #ifdef CS_CACHEEX_AIO
@@ -1398,12 +1399,15 @@ static void camd35_cacheex_push_in(struct s_client *cl, uint8_t *buf)
 		if(b2i(1, ofs) == 1)
 		{
 			er->localgenerated = 1;
-			cs_log_dbg(D_CACHEEX, "cacheex: received ECM with localgenerated flag %04X@%06X:%04X %s", er->caid, er->prid, er->srvid, username(cl));
+			// cs_log_dbg(D_CACHEEX, "cacheex: received ECM with localgenerated flag %04X@%06X:%04X %s", er->caid, er->prid, er->srvid, username(cl));
 
-			//check max nodes for lg flagged cw:
-			if(ll_count(er->csp_lastnodes) > cacheex_maxhop_lg(cl))
+			// check max nodes for lg flagged cw:
+			uint16_t maxhop_lg = cacheex_maxhop_lg(cl);
+			maxhop_lg = cacheex_maxhop_lg_caid(cl, er->caid, maxhop_lg);
+
+			if (ll_count(er->csp_lastnodes) > maxhop_lg)
 			{
-				cs_log_dbg(D_CACHEEX, "cacheex: received (lg) %d nodes (max=%d), ignored! %s", ll_count(er->csp_lastnodes), cacheex_maxhop_lg(cl), username(cl));
+				cs_log_dbg(D_CACHEEX, "cacheex: received (lg) %d nodes (max=%d), ignored! %s", ll_count(er->csp_lastnodes), maxhop_lg, username(cl));
 				free_push_in_ecm(er);
 				return;
 			}
@@ -1411,10 +1415,13 @@ static void camd35_cacheex_push_in(struct s_client *cl, uint8_t *buf)
 		// without localgenerated flag
 		else
 		{
-			//check max nodes:
-			if(ll_count(er->csp_lastnodes) > cacheex_maxhop(cl))
+			// check max nodes:
+			uint16_t maxhop = cacheex_maxhop(cl);
+			maxhop = cacheex_maxhop_caid(cl, er->caid, maxhop);
+
+			if (ll_count(er->csp_lastnodes) > maxhop)
 			{
-				cs_log_dbg(D_CACHEEX, "cacheex: received %d nodes (max=%d), ignored! %s", ll_count(er->csp_lastnodes), cacheex_maxhop(cl), username(cl));
+				cs_log_dbg(D_CACHEEX, "cacheex: received %d nodes (max=%d), ignored! %s", ll_count(er->csp_lastnodes), maxhop, username(cl));
 				free_push_in_ecm(er);
 				return;
 			}
@@ -1479,7 +1486,7 @@ static void camd35_cacheex_push_in(struct s_client *cl, uint8_t *buf)
 		memcpy(cl->ncd_skey, data, 8);
 		cl->ncd_skey[8] = 1; //Mark as valid node
 	}
-	cs_log_dbg(D_CACHEEX, "cacheex: received cacheex from remote node id %" PRIu64 "X", cacheex_node_id(cl->ncd_skey));
+	// cs_log_dbg(D_CACHEEX, "cacheex: received cacheex from remote node id %" PRIu64 "X", cacheex_node_id(cl->ncd_skey));
 
 	//for compatibility: add peer node if no node received (not working now, maybe later):
 	if(!ll_count(er->csp_lastnodes) && cl->ncd_skey[8])
@@ -1577,12 +1584,21 @@ static void camd35_server_client_init(struct s_client *cl)
  */
 static void camd35_cacheex_push_receive_remote_id(struct s_client *cl, uint8_t *buf)
 {
+#ifdef CS_CACHEEX_AIO
+	uint8_t nodeid[8];
+	memcpy(nodeid, buf + 20, 8);
 
+	SAFE_MUTEX_LOCK(&cl->thread_lock);
+	memcpy(cl->ncd_skey, nodeid, 8);
+	cl->ncd_skey[8] = 1;
+	SAFE_MUTEX_UNLOCK(&cl->thread_lock);
+
+	cacheex_update_nodeid_change(cl, nodeid);
+#else
 	memcpy(cl->ncd_skey, buf + 20, 8);
 	cl->ncd_skey[8] = 1;
-	cs_log_dbg(D_CACHEEX, "cacheex: received id answer from %s: %" PRIu64 "X", username(cl), cacheex_node_id(cl->ncd_skey));
+#endif
 }
-
 
 void camd35_cacheex_init_dcw(struct s_client *client, ECM_REQUEST *er)
 {

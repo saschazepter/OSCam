@@ -545,9 +545,17 @@ void chk_ecm_whitelist(char *value, ECM_WHITELIST *ecm_whitelist)
 	}
 }
 
-void chk_ecm_hdr_whitelist(char *value, ECM_HDR_WHITELIST *ecm_hdr_whitelist)
+void chk_ecm_hdr_whitelist(char *value, ECM_HDR_WHITELIST *ecm_hdr_whitelist
+#ifdef CS_CACHEEX_AIO
+, uint8_t no_ecm_hdr_whitelist_clear)
+#else
+)
+#endif
 {
+#ifdef CS_CACHEEX_AIO
+	if (!no_ecm_hdr_whitelist_clear)
 	ecm_hdr_whitelist_clear(ecm_hdr_whitelist);
+#endif
 	char *ptr, *saveptr = NULL;
 	for(ptr = strtok_r(value, ";", &saveptr); ptr; ptr = strtok_r(NULL, ";", &saveptr))
 	{
@@ -589,6 +597,70 @@ void chk_ecm_hdr_whitelist(char *value, ECM_HDR_WHITELIST *ecm_hdr_whitelist)
 		}
 	}
 }
+
+#ifdef CS_CACHEEX_AIO
+void chk_cacheex_nodelist_caid(char *value, CX_NL_CAID *nodelist)
+{
+	cacheex_nodelist_caid_clear(nodelist);
+	char *ptr, *saveptr1 = NULL;
+	for(ptr = strtok_r(value, ";", &saveptr1); ptr; ptr = strtok_r(NULL, ";", &saveptr1))
+	{
+		CX_NL_DATA_CAID d;
+		memset(&d, 0, sizeof(d));
+
+		char *caid_end_ptr = strchr(ptr, ':');
+		char *nodeids = ptr;
+		if(caid_end_ptr)
+		{
+			caid_end_ptr[0] = '\0';
+			d.caid = dyn_word_atob(ptr);
+			nodeids = caid_end_ptr + 1;
+		}
+		if (d.caid == 0xffff) d.caid = 0;
+
+		char *node_ptr, *savenode_ptr = NULL;
+		for(node_ptr = strtok_r(nodeids, ",", &savenode_ptr); node_ptr; node_ptr = strtok_r(NULL, ",", &savenode_ptr))
+		{
+			d.nodeid = strtoull(node_ptr, NULL, 10);
+			if (d.nodeid)
+			{
+				d.autodetected = 0;
+				d.count = 0;
+				cacheex_nodelist_caid_add(nodelist, &d);
+			}
+		}
+	}
+}
+
+void chk_cacheex_nodelist(char *value, CX_NL *nodelist)
+{
+	cacheex_nodelist_clear(nodelist);
+	char *ptr, *saveptr1 = NULL;
+	for(ptr = strtok_r(value, ",", &saveptr1); ptr; ptr = strtok_r(NULL, ",", &saveptr1))
+	{
+		CX_NL_DATA d;
+		memset(&d, 0, sizeof(d));
+
+		d.nodeid = strtoull(ptr, NULL, 10);
+
+		if (d.nodeid)
+		{
+			d.permanent = 1;
+			cacheex_nodelist_add(nodelist, &d);
+		}
+	}
+
+	if (!cfg.ll_cacheex_blocklist)
+	{
+		cfg.ll_cacheex_blocklist = ll_create("ll_cacheex_blocklist");
+	}
+
+	if (!cfg.ll_cacheex_whitelist)
+	{
+		cfg.ll_cacheex_whitelist = ll_create("ll_cacheex_whitelist");
+	}
+}
+#endif
 
 /* Clears the s_ip structure provided. The pointer will be set to NULL so everything is cleared.*/
 void clear_sip(struct s_ip **sip)

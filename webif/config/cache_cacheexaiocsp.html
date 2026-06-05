@@ -1,28 +1,62 @@
-			<TR><TH COLSPAN="2">CacheEx / CSP</TH></TR>
+			<TR><TH COLSPAN="2">CacheEX AIO</TH></TR>
 			<TR><TD><A>CW Cache Settings:</A></TD><TD><input name="cw_cache_settings" type="text" maxlength="1400" value="##CWCACHESETTINGS##"><br />Format: caid[&amp;mask][@provid][$servid]:mode:timediff_old_cw[,n]</TD></TR>
 			<TR><TD><A>CW Cache Size:</A></TD><TD><input name="cw_cache_size" class="withunit short" type="text" maxlength="20" value="##CWCACHESIZE##"> count of max. CWs for CW cache </TD></TR>
 			<TR><TD><A>CW Cache Memory:</A></TD><TD><input name="cw_cache_memory" class="withunit short" type="text" maxlength="5" value="##CWCACHEMEMORY##"> MB of max. memory used for CW cache size</TD></TR>
-			<TR><TD><A>ECM droptime:</A></TD><TD><input name="ecm_cache_droptime" class="withunit" type="text" maxlength="2" value="##ECMDROPTIME##"><br /> s after known ECM requests are dropped</TD></TR>
+			<TR><TD><A>ECM droptime:</A></TD><TD><input name="ecm_cache_droptime" class="withunit short" type="text" maxlength="2" value="##ECMDROPTIME##"> seconds after known ECM requests are dropped</TD></TR>
 			<TR><TD><A>ECM Cache Size:</A></TD><TD><input name="ecm_cache_size" class="withunit short" type="text" maxlength="20" value="##ECMCACHESIZE##"> count of max. ECMs for ECM cache </TD></TR>
 			<TR><TD><A>ECM Cache Memory:</A></TD><TD><input name="ecm_cache_memory" class="withunit short" type="text" maxlength="5" value="##ECMCACHEMEMORY##"> MB of max. memory used for ECM cache size</TD></TR>
 			<TR><TD><A>CacheEx CW Check:</A></TD><TD><input name="cacheex_cw_check" type="text" maxlength="320" value="##CACHEEXCWCHECK##"><br />Format: caid[&amp;mask][@provid][$servid]:mode:counter[,n]</TD></TR>
+			<TR><TD><A>CacheEx CW Check (disable lg prio)</A></TD><TD><input name="cacheex_cwcheck_disable_lg_prio" value="0" type="hidden"><input name="cacheex_cwcheck_disable_lg_prio" value="1" type="checkbox" ##CACHEEXCWCHECK_NOLGPRIO##><label></label></TD></TR>
 			<TR><TD><A>Wait time:</A></TD><TD><input name="wait_time" type="text" value="##WAIT_TIME##"> ms</TD></TR>
-			<TR><TD><A>Wait time block start count:</A></TD><TD><input name="waittime_block_start" class="withunit short" type="text" maxlength="2" value="##WAITTIME_BLOCK_START##">count of wait time timeouts to start blocking</TD></TR>
-			<TR><TD><A>Wait time block time:</A></TD><TD><input name="waittime_block_time" class="withunit short" type="text" maxlength="4" value="##WAITTIME_BLOCK_TIME##">s block wait time</TD></TR>
+			<TR><TD><A>Wait time block start count:</A></TD><TD><input name="waittime_block_start" class="withunit short" type="text" maxlength="2" value="##WAITTIME_BLOCK_START##"> count of wait time timeouts to start blocking</TD></TR>
+			<TR><TD><A>Wait time block time:</A></TD><TD><input name="waittime_block_time" class="withunit short" type="text" maxlength="4" value="##WAITTIME_BLOCK_TIME##"> s block wait time</TD></TR>
 			<TR><TD><A>Mode1 delay time:</A></TD><TD><input name="cacheex_mode1_delay" type="text" maxlength="320" value="##CACHEEXMODE1DELAY##"> ms</TD></TR>
 			<TR><TD><A>Max hit time:</A></TD><TD><input name="max_hit_time" class="withunit short" type="text" maxlength="5" value="##MAX_HIT_TIME##"> s keep hit for dynamic wait time</TD></TR>
-			<TR><TD><A data-p="cacheexenablestats_2">Write statistic:</A></TD><TD><input name="cacheexenablestats" value="0" type="hidden"><input name="cacheexenablestats" value="1" type="checkbox" ##CACHEEXSTATSSELECTED##><label></label></TD></TR>			<TR><TD><A>Wait until ctimeout:</A></TD><TD><input name="wait_until_ctimeout" value="0" type="hidden"><input name="wait_until_ctimeout" value="1" type="checkbox" ##WTTCHECKED##><label></label></TD></TR>
+			<TR><TD><A data-p="cacheexenablestats_2">Write statistic:</A></TD><TD><input name="cacheexenablestats" value="0" type="hidden"><input name="cacheexenablestats" value="1" type="checkbox" ##CACHEEXSTATSSELECTED##><label></label></TD></TR>
+			<TR><TD><A>Wait until ctimeout:</A></TD><TD><input name="wait_until_ctimeout" value="0" type="hidden"><input name="wait_until_ctimeout" value="1" type="checkbox" ##WTTCHECKED##><label></label></TD></TR>
 			<TR><TD><A>Drop diff CWs:</A></TD><TD><input name="cacheex_dropdiffs" value="0" type="hidden"><input name="cacheex_dropdiffs" value="1" type="checkbox" ##CACHEEXDROPDIFFS##></TD></TR>
 			<TR><TD><A>No CW push after (from local/proxy-reader):</A></TD><TD><input name="cacheex_nopushafter" type="text" maxlength="320" value="##CACHEEXNOPUSHAFTER##"> ms<br />Format: caid:time[,n]</TD></TR>
 			<TR><TD><A>Allow client to overwrite 'Forward lg-only settings':</A></TD><TD><input name="cacheex_lg_only_remote_settings" value="0" type="hidden"><input name="cacheex_lg_only_remote_settings" value="1" type="checkbox" ##LGONLYREMOTESETTINGSCHECKED##>(if disabled, only more restrictive settings are added)</TD></TR>
 			<TR><TD><A>Forward localgenerated flagged CWs only:</A></TD><TD><input name="cacheex_localgenerated_only" value="0" type="hidden"><input name="cacheex_localgenerated_only" value="1" type="checkbox" ##LOCALGENERATEDONLYCHECKED##></TD></TR>
-			<TR><TD><A>Forward localgenerated flagged CWs only(caid:provid[,N];):</A></TD><TD><textarea name="cacheex_lg_only_tab" rows="3" class="bt">##LGONLYTAB##</textarea></TD></TR>
+			<TR><TD><A>Forward localgenerated flagged CWs only:</A></TD><TD><textarea name="cacheex_lg_only_tab" rows="3" class="bt">##LGONLYTAB##</textarea><br />Format: caid:provid[,n];</TD></TR>
 			<TR><TD><A>Drop incoming not localgenerated flagged CWs:</A></TD><TD><input name="cacheex_localgenerated_only_in" value="0" type="hidden"><input name="cacheex_localgenerated_only_in" value="1" type="checkbox" ##LOCALGENERATEDONLYINCHECKED##></TD></TR>
-			<TR><TD><A>Drop incoming not localgenerated flagged CWs(caid:provid[,N];):</A></TD><TD><textarea name="cacheex_lg_only_in_tab" rows="3" class="bt">##LGONLYINTAB##</textarea></TD></TR>
+			<TR><TD><A>Drop incoming not localgenerated flagged CWs</A></TD><TD><textarea name="cacheex_lg_only_in_tab" rows="3" class="bt">##LGONLYINTAB##</textarea><br />Format: caid:provid[,n];</TD></TR>
 			<TR><TD><A>Drop incoming settings only for CX-AIO peers:</A></TD><TD><input name="cacheex_lg_only_in_aio_only" value="0" type="hidden"><input name="cacheex_lg_only_in_aio_only" value="1" type="checkbox" ##LGONLYINAIOONLYCHECKED##></TD></TR>
-			<TR><TD><A>Cache-EX ECM filter:</A></TD><TD><input name="cacheex_ecm_filter" type="text" maxlength="1385" value="##CACHEEXECMFILTER##"></TD></TR>
-			<TR><TD><A>Cache-EX ECM filter(aio only):</A></TD><TD><input name="cacheex_ecm_filter_aio" type="text" maxlength="1385" value="##CACHEEXECMFILTERAIO##"></TD></TR>
+			<TR><TD><A>Cache-EX GLOBAL Maxhop:</A></TD><TD><input name="cacheex_global_maxhop" value="0" type="hidden"><input name="cacheex_global_maxhop" value="1" type="checkbox" ##CACHEEX_GLOBAL_MAXHOP##></TD></TR>
+			<TR><TD><A>Cache-EX Maxhop:</A></TD><TD><input name="cacheex_maxhop" type="text" class="short" maxlength="4" value="##CACHEEX_MAXHOP##"></TD></TR>
+			<TR><TD><A>Cache-EX Maxhop LG:</A></TD><TD><input name="cacheex_maxhop_lg" type="text" class="short" maxlength="4" value="##CACHEEX_MAXHOP_LG##"></TD></TR>
+			<TR><TD><A>Cache-EX Maxhop per Caid:</A></TD><TD><input name="cacheex_maxhop_caid" type="text" value="##CACHEEX_MAXHOP_CAID##"><br />Format: caid:maxhop[,n]</TD></TR>
+			<TR><TD><A>Cache-EX Maxhop LG per Caid:</A></TD><TD><input name="cacheex_maxhop_lg_caid" type="text" value="##CACHEEX_MAXHOP_LG_CAID##"><br />Format: caid:maxhop[,n]</TD></TR>
+			<TR><TD><A>Cache-EX ECM filter:</A></TD><TD><input name="cacheex_ecm_filter" type="text" maxlength="1385" value="##CACHEEXECMFILTER##"><br />Format: caid[,n]</TD></TR>
+			<TR><TD><A>Cache-EX ECM filter (aio only):</A></TD><TD><input name="cacheex_ecm_filter_aio" type="text" maxlength="1385" value="##CACHEEXECMFILTERAIO##"><br />Format: caid[,n]</TD></TR>
 			<TR><TD><A>Push localgenerated flagged CWs always to these groups:</A></TD><TD><input name="cacheex_push_lg_groups" class="longer" type="text" maxlength="##GROUPMAXINPUT##" value="##CACHEEXPUSHLGGRPS##"> Valid values 1-##GROUPMAX##</TD></TR>
+			<TR>
+				<TD><A>Block CWs with low entropy:</A></TD>
+				<TD><input name="cacheex_block_fakecws_entropy" value="0" type="hidden"><input name="cacheex_block_fakecws_entropy" value="1" type="checkbox" ##CACHEEXBLOCKFAKECWSENTROPY##>
+				half CW entropy: <input name="cacheex_block_fakecws_entropy_half" class="withunit short" value="##CACHEEXBLOCKFAKECWSENTHALF##" type="text">
+				full CW entropy: <input name="cacheex_block_fakecws_entropy_full" class="withunit short" value="##CACHEEXBLOCKFAKECWSENTFULL##" type="text">
+				</TD>
+			</TR>
+			<TR><TD><A>Block source nodeid:</A></TD><TD><input name="cacheex_block_nodes" value="0" type="hidden"><input name="cacheex_block_nodes" value="1" type="checkbox" ##CACHEEXBLOCKNODE##></TD></TR>
+			<TR><TD><A>Block source nodeid time:</A></TD><TD><input name="cacheex_block_nodes_time" class="withunit short" type="text" maxlength="10" value="##CACHEEXBLOCKNODETIME##"> s to block source-node</TD></TR>
+			<TR><TD><A>Block all CWs globally from a blocked node:</A></TD><TD><input name="cacheex_block_nodes_cw_block" value="0" type="hidden"><input name="cacheex_block_nodes_cw_block" value="1" type="checkbox" ##CACHEEXBLOCKNODECWBLOCK##><B>Enable to prevent any CW that has touched a blocked node from being shared</B></TD></TR>
+			<TR><TD><A>Block CWs when they pass through a blocked node ID:</A></TD><TD><input name="cacheex_block_nodes_anywhere" value="0" type="hidden"><input name="cacheex_block_nodes_anywhere" value="1" type="checkbox" ##CACHEEXBLOCKNODEANYWHERE##><B>Enable to filter CWs based on any node in their path, not just the source</B></TD></TR>
+			<TR><TD><A>Drop CWs if they are blocklisted or not in allowlist:</A></TD><TD><input name="cacheex_drop_block_or_not_allowlisted" value="0" type="hidden"><input name="cacheex_drop_block_or_not_allowlisted" value="1" type="checkbox" ##CXDROPBORNOTALLOW##><B>Enable to ensure only verified CWs are shared</B></TD></TR>
+			<TR><TD><A>Blocklist source nodeid:</A></TD><TD><textarea name="cacheex_block_nodes_list" rows="3" class="bt">##CACHEEXBLOCKNODELIST##</textarea><br />Format: nodeid[,nodeid]</TD></TR>
+			<TR><TD><A>Block source nodeid by CAID:</A></TD><TD><input name="cacheex_bl_nodes_caid" value="0" type="hidden"><input name="cacheex_bl_nodes_caid" value="1" type="checkbox" ##CACHEEXBLNODECAID##></TD></TR>
+			<TR><TD><A>Block CWs by CAID when they pass through a blocked node ID:</A></TD><TD><input name="cacheex_bl_nodes_caid_anywhere" value="0" type="hidden"><input name="cacheex_bl_nodes_caid_anywhere" value="1" type="checkbox" ##CACHEEXBLOCKNODECAIDANYWHERE##><B>Enable to filter CWs by CAID based on any node in their path, not just the source</B></TD></TR>
+			<TR><TD><A>Blocklist source nodeid with caid:</A></TD><TD><textarea name="cacheex_bl_nodes_caid_list" rows="3" class="bt">##CACHEEXBLNODECAIDLIST##</textarea><br />Format: caid:nodeid[;caid:nodeid]</TD></TR>
+			<TR><TD><A>Whitelist source nodeid PRIO:</A></TD><TD><input name="cacheex_wl_nodes_caid_prio" value="0" type="hidden"><input name="cacheex_wl_nodes_caid_prio" value="1" type="checkbox" ##CACHEEXWLNODECAIDPRIO##><B>Enable to prioritize processing of CWs from whitelisted notes</B></TD></TR>
+			<TR><TD><A>Whitelist source nodeid ONLY:</A></TD><TD><input name="cacheex_wl_nodes" value="0" type="hidden"><input name="cacheex_wl_nodes" value="1" type="checkbox" ##CACHEEXWLNODE##><B>Enable to allow only CWs from whitelisted notes</B></TD></TR>
+			<TR><TD><A>Whitelist source nodeid:</A></TD><TD><textarea name="cacheex_wl_nodes_list" rows="3" class="bt">##CACHEEXWLNODELIST##</textarea><br />Format: nodeid[,nodeid]</TD></TR>
+			<TR><TD><A>Whitelist source nodeid by CAID:</A></TD><TD><input name="cacheex_wl_nodes_caid" value="0" type="hidden"><input name="cacheex_wl_nodes_caid" value="1" type="checkbox" ##CACHEEXWLNODECAID##></TD></TR>
+			<TR><TD><A>Whitelist source nodeid with caid:</A></TD><TD><textarea name="cacheex_wl_nodes_caid_list" rows="3" class="bt">##CACHEEXWLNODECAIDLIST##</textarea><br />Format: caid:nodeid[;caid:nodeid]</TD></TR>
+			<TR><TH COLSPAN="2">Blocklist Autodetect</TH></TR>
+			<TR><TD><A>Auto-block node on CW mismatch:</A></TD><TD><input name="cacheex_bl_nodes_caid_autodetect" value="0" type="hidden"><input name="cacheex_bl_nodes_caid_autodetect" value="1" type="checkbox" ##CACHEEXBLOCKNODECAIDAUTO##><B>When enabled, nodes are auto-blocklisted (per CAID) if incoming CWs differ from cached CWs</B></TD></TR>
+			<TR><TH COLSPAN="2">Node ID Change Detection</TH></TR>
+			<TR><TD><A>Enable detection:</A></TD><TD><input name="cacheex_nodeid_change_detect" value="0" type="hidden"><input name="cacheex_nodeid_change_detect" value="1" type="checkbox" ##CACHEEXCHANGEDETECT##></TD></TR>
+			<TR><TD><A>Check timeframe:</A></TD><TD><input name="cacheex_nodeid_check_time" class="withunit short" type="text" maxlength="5" value="##CACHEEXCHANGETIME##"> hours timeframe to detect node ID changes (0 = infinite)</TD></TR>
+			<TR><TD><A>Display time:</A></TD><TD><input name="cacheex_nodeid_display_time" class="withunit short" type="text" maxlength="5" value="##CACHEEXDISPLAYTIME##"> hours duration to display node ID changes in red (0 = infinite)</TD></TR>
 			<TR><TH COLSPAN="2">CSP</TH></TR>
 			<TR><TD><A>Port:</A></TD><TD><input name="csp_port" type="text" class="short" maxlength="5" value="##PORT##"></TD></TR>
 			<TR><TD><A>Serverip:</A></TD><TD><input name="csp_serverip" type="text" class="medium" maxlength="15" value="##SERVERIP##"></TD></TR>
