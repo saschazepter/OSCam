@@ -1402,63 +1402,6 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 		}
 	}
 
-	if (cfg.cacheex_block_fakecws_entropy)
-	{
-		CX_NL_DATA *cacheex_block_entry;
-
-		if (chk_is_fakecw_entropy(er->cw))
-		{
-			cs_log("push received cw(low entropy) from cacheex-peer: %s, caid %04X, srvid %04X, lg: %i, hop: %i, src-nodeid %" PRIu64 "X", csp ? "csp" : username(cl), er->caid, er->srvid, er->localgenerated, ll_count(er->csp_lastnodes), er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid): 0);
-
-			cl->cwcacheexerr++;
-			cl->cwcacheexerr_lowentropy++;
-			if (cl->account)
-			{
-				cl->account->cwcacheexerr++;
-				cl->account->cwcacheexerr_lowentropy++;
-			}
-
-			er->stage = 3;
-			cacheex_set_cw_dont_use(er);
-
-			// block node
-			if (cfg.cacheex_block_nodes)
-			{
-				uint8_t updated = 0;
-
-				if (!cfg.ll_cacheex_blocklist)
-				{
-					cfg.ll_cacheex_blocklist = ll_create("ll_cacheex_blocklist");
-				}
-
-				LL_LOCKITER *li = ll_li_create(cfg.ll_cacheex_blocklist, 0);
-
-				while ((cacheex_block_entry = ll_li_next(li)))
-				{
-					if (cacheex_block_entry->nodeid == cacheex_node_id(er->cacheex_srcid))
-					{
-						cs_log_dbg(D_CACHEEX, "cacheex_blocklist: entry for %" PRIu64 " UPDATED", cacheex_node_id(er->cacheex_srcid));
-						cs_ftime(&cacheex_block_entry->time);
-						updated = 1;
-						break;
-					}
-				}
-				ll_li_destroy(li);
-
-				if (!updated)
-				{
-					if (cs_malloc(&cacheex_block_entry, sizeof(CX_NL_DATA)))
-					{
-						cacheex_block_entry->nodeid = cacheex_node_id(er->cacheex_srcid);
-						cacheex_block_entry->permanent = 0;
-						cs_ftime(&cacheex_block_entry->time);
-						ll_append(cfg.ll_cacheex_blocklist, cacheex_block_entry);
-						cs_log_dbg(D_CACHEEX, "cacheex_blocklist: entry for %" PRIu64 " INSERTED", cacheex_node_id(er->cacheex_srcid));
-					}
-				}
-			}
-		}
-	}
 #endif
 
 #ifdef CS_CACHEEX_AIO
@@ -1634,6 +1577,66 @@ crcdefaultcheckclient: ;
 		}
 		return 0;
 	}
+
+#ifdef CS_CACHEEX_AIO
+	if (cfg.cacheex_block_fakecws_entropy)
+	{
+		CX_NL_DATA *cacheex_block_entry;
+
+		if (chk_is_fakecw_entropy(er->cw))
+		{
+			cs_log("push received cw(low entropy) from cacheex-peer: %s, caid %04X, srvid %04X, lg: %i, hop: %i, src-nodeid %" PRIu64 "X", csp ? "csp" : username(cl), er->caid, er->srvid, er->localgenerated, ll_count(er->csp_lastnodes), er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid): 0);
+
+			cl->cwcacheexerr++;
+			cl->cwcacheexerr_lowentropy++;
+			if (cl->account)
+			{
+				cl->account->cwcacheexerr++;
+				cl->account->cwcacheexerr_lowentropy++;
+			}
+
+			er->stage = 3;
+			cacheex_set_cw_dont_use(er);
+
+			// block node
+			if (cfg.cacheex_block_nodes)
+			{
+				uint8_t updated = 0;
+
+				if (!cfg.ll_cacheex_blocklist)
+				{
+					cfg.ll_cacheex_blocklist = ll_create("ll_cacheex_blocklist");
+				}
+
+				LL_LOCKITER *li = ll_li_create(cfg.ll_cacheex_blocklist, 0);
+
+				while ((cacheex_block_entry = ll_li_next(li)))
+				{
+					if (cacheex_block_entry->nodeid == cacheex_node_id(er->cacheex_srcid))
+					{
+						cs_log_dbg(D_CACHEEX, "cacheex_blocklist: entry for %" PRIu64 " UPDATED", cacheex_node_id(er->cacheex_srcid));
+						cs_ftime(&cacheex_block_entry->time);
+						updated = 1;
+						break;
+					}
+				}
+				ll_li_destroy(li);
+
+				if (!updated)
+				{
+					if (cs_malloc(&cacheex_block_entry, sizeof(CX_NL_DATA)))
+					{
+						cacheex_block_entry->nodeid = cacheex_node_id(er->cacheex_srcid);
+						cacheex_block_entry->permanent = 0;
+						cs_ftime(&cacheex_block_entry->time);
+						ll_append(cfg.ll_cacheex_blocklist, cacheex_block_entry);
+						cs_log_dbg(D_CACHEEX, "cacheex_blocklist: entry for %" PRIu64 " INSERTED", cacheex_node_id(er->cacheex_srcid));
+					}
+				}
+			}
+		}
+	}
+#endif
 
 	if((csp && cfg.csp.block_fakecws) || (cl->reader && cl->reader->cacheex.block_fakecws)
 			|| (!cl->reader && cl->account && cl->account->cacheex.block_fakecws))
