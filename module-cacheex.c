@@ -1551,12 +1551,16 @@ crcdefaultcheckclient: ;
 #ifdef WITH_DEBUG
 		if(cs_dblevel & D_CACHEEX)
 		{
-			log_cacheex_cw(er, "bad CW: HALF expected (received FULL or malformed)");
+			log_cacheex_cw(er, "bad CW: HALF expected (received FULL, wrong odd/even half, or malformed)");
 		}
 #endif
 		cl->cwcacheexerr++;
+		cl->cwcacheexerr_badhalf++;
 		if(cl->account)
-			{ cl->account->cwcacheexerr++; }
+		{
+			cl->account->cwcacheexerr++;
+			cl->account->cwcacheexerr_badhalf++;
+		}
 		return 0;
 	}
 
@@ -1565,7 +1569,7 @@ crcdefaultcheckclient: ;
 #ifdef WITH_DEBUG
 		if(cs_dblevel & D_CACHEEX)
 		{
-			log_cacheex_cw(er, "bad CW: FULL expected (received HALF or malformed)");
+			log_cacheex_cw(er, "bad CW: FULL expected (received HALF, empty half, or malformed)");
 		}
 #endif
 		cl->cwcacheexerr++;

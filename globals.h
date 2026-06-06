@@ -1335,7 +1335,7 @@ struct s_client
 	int32_t			cwcacheexerr_chksum;			// count CWs with chksum error
 	int32_t			cwcacheexerr_nullcw;			// count CWs with 00
 	int32_t			cwcacheexerr_oddeven;			// count CWs with missing oddeven
-	int32_t			cwcacheexerr_badhalf;			// count CWs with bad half cw
+	int32_t			cwcacheexerr_badhalf;			// count CWs with bad HALF/FULL format
 	int32_t			cwcacheexerr_fakecwfile;		// count CWs with matching fakecw from file
 	uint8_t			cxnodeid_last[9];				// save previous nodeid
 	uint8_t			cxnodeid_changer_detected;		// save node-changer detection status
@@ -2182,7 +2182,7 @@ struct s_auth
 	int32_t			cwcacheexerr_chksum;			// count CWs with chksum error
 	int32_t			cwcacheexerr_nullcw;			// count CWs with 00
 	int32_t			cwcacheexerr_oddeven;			// count CWs with missing oddeven
-	int32_t			cwcacheexerr_badhalf;			// count CWs with bad half cw
+	int32_t			cwcacheexerr_badhalf;			// count CWs with bad HALF/FULL format
 	int32_t			cwcacheexerr_fakecwfile;		// count CWs with matching fakecw from file
 #endif
 #endif
