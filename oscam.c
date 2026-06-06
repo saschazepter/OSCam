@@ -374,7 +374,7 @@ static void write_versionfile(bool use_stdout)
 	fprintf(fp, "Build Date:     %s\n", CS_BUILD_DATE);
 	fprintf(fp, "Version:        %s@%s\n", CS_VERSION, CS_GIT_COMMIT);
 	fprintf(fp, "By:             %s\n", "tem_invictus");
-	fprintf(fp, "Patch:          %s\n", "cacheex-aio_teminvictus_v12 // tem_invictus // base patch from w33dburner");
+	fprintf(fp, "Patch:          %s\n", "cacheex-aio_teminvictus_v13 // tem_invictus // base patch from w33dburner");
 	fprintf(fp, "Compiler:       %s\n", CS_TARGET);
 #ifdef USE_COMPRESS
 	fprintf(fp, "Compression:    %s, level %s\n", COMP_VERSION, COMP_LEVEL);
