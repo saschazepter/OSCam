@@ -91,6 +91,9 @@ Version History:
             -> Valid provider IDs keep identical behavior; malformed provider IDs above 24 bits can no longer bleed into the CAID portion of the key.
         - hardened WebIF service-label aggregation
             -> Reader, loadbalancer whitelist, and user service selections now keep the previous field value if dynamic label allocation fails instead of saving a partial or empty list.
+        - hardened float config parsing
+            -> strToFloatVal now normalizes a temporary copy instead of modifying the caller's config value buffer.
+            -> errno is reset immediately before parsing, and strtod is used before downcasting to float.
         - fixed emmcache/emmstat file path handling
             -> When emmlogdir is configured, oscam.emmcache and oscam.emmstat are saved/loaded from emmlogdir again.
             -> When emmlogdir is not configured, the v13 temp-directory fallback is preserved.

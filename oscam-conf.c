@@ -28,11 +28,10 @@ uint32_t strToUIntVal(char *value, uint32_t defaultvalue)
 	return (errno == 0) ? i : defaultvalue;
 }
 
-/* Returns the default value if string length is zero, otherwise strtof is called*/
+/* Returns the default value if string length is zero, otherwise strtod is called*/
 float strToFloatVal(char *value, float defaultvalue)
 {
 	if (cs_strlen(value) == 0) { return defaultvalue; }
-	errno = 0; // errno should be set to 0 before calling strtof
 
 	struct lconv * lc;
 	lc = localeconv();
@@ -52,7 +51,11 @@ float strToFloatVal(char *value, float defaultvalue)
 		replace_decpoint = ".";
 	}
 
-	char *ptr = value;
+	char *normalized = cs_strdup(value);
+	if(!normalized)
+		{ return defaultvalue; }
+
+	char *ptr = normalized;
 	ptr = strstr(ptr, search_decpoint);
 
 	while (ptr != NULL)
@@ -61,8 +64,10 @@ float strToFloatVal(char *value, float defaultvalue)
 		break;
 	}
 
-	float i = strtof(value, NULL);
-	return (errno == 0) ? i : defaultvalue;
+	errno = 0; // errno should be set to 0 immediately before calling strtod
+	double i = strtod(normalized, NULL);
+	NULLFREE(normalized);
+	return (errno == 0) ? (float)i : defaultvalue;
 }
 
 /* Replacement of fprintf which adds necessary whitespace to fill up the varname to a fixed width.
