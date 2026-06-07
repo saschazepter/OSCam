@@ -820,7 +820,7 @@ int32_t init_fakecws(void)
 {
 	int32_t nr = 0, i, j, idx;
 	uint32_t alloccount[0x100], count[0x100], tmp, max_compares = 0, average_compares = 0;
-	char *token, cw_string[64];
+	char *token, *line, cw_string[64];
 	uint8_t cw[16], wrong_checksum, c, have_fakecw = 0;
 	uint32_t bad_length = 0, bad_chars = 0, bad_checksum = 0;
 	FILE *fp;
@@ -845,7 +845,10 @@ int32_t init_fakecws(void)
 
 	while(fgets(token, MAXLINESIZE, fp))
 	{
-		if(sscanf(token, " %62s ", cw_string) == 1)
+		line = trim(token);
+		if(line[0] == '#' || line[0] == '\0')
+			{ continue; }
+		if(sscanf(line, " %62s ", cw_string) == 1)
 		{
 			if(cs_strlen(cw_string) == 32)
 			{
@@ -890,7 +893,7 @@ int32_t init_fakecws(void)
 
 	if(bad_length || bad_chars || bad_checksum)
 	{
-		cs_log("oscam.fakecws summary: %u bad length, %u invalid chars, %u invalid checksum (loaded)",
+		cs_log("oscam.fakecws summary: %u skipped bad length, %u skipped invalid chars, %u loaded with invalid checksum",
 				bad_length, bad_chars, bad_checksum);
 	}
 
@@ -906,7 +909,10 @@ int32_t init_fakecws(void)
 
 	while(fgets(token, MAXLINESIZE, fp))
 	{
-		if(sscanf(token, " %62s ", cw_string) == 1)
+		line = trim(token);
+		if(line[0] == '#' || line[0] == '\0')
+			{ continue; }
+		if(sscanf(line, " %62s ", cw_string) == 1)
 		{
 			if(cs_strlen(cw_string) == 32)
 			{

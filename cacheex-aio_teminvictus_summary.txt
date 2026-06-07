@@ -73,3 +73,6 @@ Version History:
         - updated dropbadcws handling for CW cyclecheck
             -> LG/localgenerated CWs with a bad CW cycle are now dropped when global dropbadcws or reader dropbadcws is enabled.
             -> Bad-cycle CWs from the internal cache are skipped when global dropbadcws is enabled.
+        - cleaned up oscam.fakecws loading
+            -> Empty lines and comment lines are ignored instead of being counted as bad entries.
+            -> The load summary now distinguishes skipped bad entries from CWs loaded with invalid checksum.
