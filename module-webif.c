@@ -8976,13 +8976,12 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 #endif
 			tpl_printf(vars, TPLADD, "NODE", "%" PRIu64 "X", get_cacheex_node(cl));
 #ifdef CS_CACHEEX_AIO
-			}
+				}
 #endif
-			tpl_addVar(vars, TPLADD, "LEVEL", level[cl->reader->cacheex.mode]);
-			tpl_printf(vars, TPLADD, "PUSH", PRINTF_LOCAL_D, cl->cwcacheexpush);
-			//tpl_printf(vars, TPLADD, "CWCINFO", "%d", cl->cwc_info);
-			tpl_printf(vars, TPLADD, "GOT", PRINTF_LOCAL_D, cl->cwcacheexgot);
-			tpl_printf(vars, TPLADD, "CWCINFO", "%d", cl->cwc_info);
+				tpl_addVar(vars, TPLADD, "LEVEL", level[cl->reader->cacheex.mode]);
+				tpl_printf(vars, TPLADD, "PUSH", PRINTF_LOCAL_D, cl->cwcacheexpush);
+				tpl_printf(vars, TPLADD, "GOT", PRINTF_LOCAL_D, cl->cwcacheexgot);
+				tpl_printf(vars, TPLADD, "CWCINFO", "%d", cl->cwc_info);
 			tpl_printf(vars, TPLADD, "HIT", "%d", cl->cwcacheexhit);
 			tpl_printf(vars, TPLADD, "ERR", "%d", cl->cwcacheexerr);
 			tpl_printf(vars, TPLADD, "ERRCW", "%d", cl->cwcacheexerrcw);
