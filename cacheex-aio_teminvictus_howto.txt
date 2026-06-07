@@ -340,8 +340,11 @@ WEBINTERFACE OPTION:
 
 This option modifies the behavior of the CacheEX CW check for push logic regarding LG-flagged (localgenerated) CWs. When enabled (set to 1), LG-flagged CWs will not bypass the cacheex_cw_check_for_push counter; they are treated like any other CW and only pushed when the counter threshold is reached. When disabled (set to 0, default), LG-flagged CWs are always pushed immediately, regardless of the counter, allowing faster forwarding of locally generated CWs.
 
+This option only disables LG passthrough. It does not strip the prio marker bit (0x10000000), so whitelisted prio CWs can still bypass the push counter.
+
     Enabled (1): LG-flagged CWs are subject to the push counter and are only forwarded when the counter is reached.
     Disabled (0, default): LG-flagged CWs bypass the push counter and are forwarded immediately.
+    Prio CWs: whitelisted prio CWs are not affected by this option and may still bypass the push counter.
 
 config:
     oscam.server / oscam.user => [account] or [reader]

@@ -808,6 +808,8 @@ static uint8_t chk_cwcheck(ECM_REQUEST *er, uint8_t cw_check_for_push, uint8_t d
 	{
 		uint32_t cw_count_cleaned = er->cw_count;
 
+		/* Only LG passthrough is disabled here; prio-marked CWs keep 0x10000000
+		 * so whitelisted prio CWs can still bypass the push counter. */
 		if (disable_lg_passthrough && (cw_count_cleaned & 0x0F000000) > 0)
 		{
 			cw_count_cleaned &= ~(0x0F000000);
