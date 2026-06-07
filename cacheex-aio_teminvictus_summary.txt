@@ -69,7 +69,9 @@ Version History:
         - changes to low-entropy function
             -> Move entropy-based fake CW detection after null and malformed CW rejection so structurally invalid CWs are classified by the existing hard checks first.
             -> Reuse the existing half-CW entropy threshold for each 8-byte part of FULL CWs, while keeping the full-CW threshold for the whole 16-byte CW. This catches weak FULL CWs where both halves are technically nonzero but one or both halves have very low entropy.
-        - Update reader and CacheEX CW format failure logs to distinguish FULL CWs, HALF CWs, wrong odd/even half placement, empty halves, and malformed CWs. Count both HALF-expected and FULL-expected CacheEX format failures in ERR BADHALF so  the WebIF statistic represents all bad HALF/FULL CW layout errors, and update the counter comments accordingly.
+        - updated reader and CacheEX HALF CW format checks
+            -> VideoGuard HALF CW validation now uses a const-safe local copy and logs wrong odd/even half placement, empty halves, and malformed CWs more clearly.
+            -> Unconditional FULL CW enforcement was removed so non-VideoGuard CAIDs are not forced to provide both CW halves.
         - updated dropbadcws handling for CW cyclecheck
             -> LG/localgenerated CWs with a bad CW cycle are now dropped when global dropbadcws or reader dropbadcws is enabled.
             -> Bad-cycle CWs from the internal cache are skipped when global dropbadcws is enabled.
@@ -82,8 +84,9 @@ Version History:
             -> Shared CacheEX node-list/counter declarations and WebIF/cache checks now compile with CS_CACHEEX enabled without CS_CACHEEX_AIO.
         - hardened cw_cache_check against null CWs
             -> Null CWs now fail the CW-cache check instead of bypassing it defensively.
-        - clarified HALF/FULL CW check return semantics
+        - clarified HALF/FULL CW helper return semantics
             -> chk_halfCW/chk_fullCW now return false for invalid input or wrong format, and true for correct or not-applicable checks.
+            -> Only the HALF CW helper is enforced in the reader and CacheEX hot paths; chk_fullCW remains available as a utility helper.
         - clarified CacheEX whitelist state handling
             -> CAID/node whitelist and global node whitelist checks now use separate local variables without changing behavior.
         - hardened CacheEX cachematch CPS key creation

@@ -1566,24 +1566,6 @@ crcdefaultcheckclient: ;
 		return 0;
 	}
 
-	if(!chk_fullCW(er, er->cw, sizeof(er->cw)))
-	{
-#ifdef WITH_DEBUG
-		if(cs_dblevel & D_CACHEEX)
-		{
-			log_cacheex_cw(er, "bad CW: FULL expected (received HALF, empty half, or malformed)");
-		}
-#endif
-		cl->cwcacheexerr++;
-		cl->cwcacheexerr_badhalf++;
-		if(cl->account)
-		{
-			cl->account->cwcacheexerr++;
-			cl->account->cwcacheexerr_badhalf++;
-		}
-		return 0;
-	}
-
 #ifdef CS_CACHEEX_AIO
 	if (cfg.cacheex_block_fakecws_entropy)
 	{

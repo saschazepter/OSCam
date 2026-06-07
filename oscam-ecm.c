@@ -2579,12 +2579,6 @@ int32_t write_ecm_answer(struct s_reader *reader, ECM_REQUEST *er, int8_t rc, ui
 		cs_log_dbg(D_TRACE | D_LB, "WARNING: reader %s CW check failed (HALF expected; got FULL, wrong odd/even half, or malformed)", reader ? reader->label : "-");
 	}
 
-	if(rc < E_NOTFOUND && cw && !chk_fullCW(er, cw, sizeof(er->cw)))
-	{
-		rc = E_NOTFOUND;
-		cs_log_dbg(D_TRACE | D_LB, "WARNING: reader %s CW check failed (FULL expected; got HALF, empty half, or malformed)", reader ? reader->label : "-");
-	}
-
 	if(reader && cw && rc < E_NOTFOUND)
 	{
 #ifdef CS_CACHEEX_AIO
