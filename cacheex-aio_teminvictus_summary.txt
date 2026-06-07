@@ -79,6 +79,7 @@ Version History:
         - cleaned up oscam.fakecws loading
             -> Empty lines and comment lines are ignored instead of being counted as bad entries.
             -> The load summary now distinguishes skipped bad entries from CWs loaded with invalid checksum.
+            -> CWs loaded with invalid checksum are intentionally still active fake-CW blocklist entries; the checksum-valid marker is metadata only.
         - documented cacheex_cw_check_for_push_disable_lg_passthrough behavior
             -> The option only disables LG passthrough for push CW-checks; whitelisted prio CWs still bypass the push counter.
         - fixed non-AIO CacheEX build guards

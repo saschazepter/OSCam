@@ -931,12 +931,14 @@ int32_t init_fakecws(void)
 
 					idx = fakecw_bucket_index(cw);
 
-					if(count[idx] < alloccount[idx])
-					{
-						memcpy(cfg.fakecws[idx].data[count[idx]].cw, cw, 16);
-						cfg.fakecws[idx].data[count[idx]].valid_crc = wrong_checksum ? 0 : 1;
-						count[idx]++;
-						nr++;
+						if(count[idx] < alloccount[idx])
+						{
+							memcpy(cfg.fakecws[idx].data[count[idx]].cw, cw, 16);
+							/* Invalid-checksum entries are still active fake-CW blocklist entries;
+							 * valid_crc is metadata, not lookup filtering. */
+							cfg.fakecws[idx].data[count[idx]].valid_crc = wrong_checksum ? 0 : 1;
+							count[idx]++;
+							nr++;
 
 						if(wrong_checksum)
 						{

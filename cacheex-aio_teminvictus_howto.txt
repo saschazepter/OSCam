@@ -33,6 +33,18 @@ config:
 WEBINTERFACE OPTION:
     "Drop CWs with wrong checksum (global):"
 
+*********************
+*** oscam.fakecws ***
+*********************
+
+The oscam.fakecws file is an explicit fake-CW blocklist. When cacheex_block_fakecws is enabled for a CacheEX peer or csp_block_fakecws is enabled for CSP, incoming pushed CWs are compared against this file and dropped on an exact match.
+
+Entries with invalid checksum bytes are intentionally loaded too. They are logged in the load summary as "loaded with invalid checksum", but they are still active blocklist entries and will block matching CWs. The checksum-valid marker stored internally is metadata only; it does not exempt invalid-checksum entries from blocking.
+
+Normal log:
+    - oscam.fakecws summary: [N] skipped bad length, [N] skipped invalid chars, [N] loaded with invalid checksum
+    - [N] fakecws's loaded
+
 ***************************
 *** cacheex_block_nodes ***
 ***************************
@@ -443,7 +455,7 @@ Normal log:
     - [low_entropy] FULL CW [CW_HEX] - entropy: [ENTROPY_CW] < [ENTROPY_FULL_VALUE]
     - [low_entropy] FULL CW [CW_HEX] - first half entropy: [ENTROPY_CW] < [ENTROPY_HALF_VALUE]
     - [low_entropy] FULL CW [CW_HEX] - second half entropy: [ENTROPY_CW] < [ENTROPY_HALF_VALUE]
-    - [low_entropy] HALF CW [CW_HEX] - entropy: [ENTROPY_CW] < [ENTROPY_HALF_VALUE]
+    - [low_entropy] HALF CW [CW_HEX] - active half entropy: [ENTROPY_CW] < [ENTROPY_HALF_VALUE]
 
 config:
     oscam.conf => [cache]
