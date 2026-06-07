@@ -89,6 +89,8 @@ Version History:
         - hardened CacheEX cachematch CPS key creation
             -> CPS keys are now built through a shared helper using the explicit 16-bit CAID, 24-bit provider, 16-bit service layout.
             -> Valid provider IDs keep identical behavior; malformed provider IDs above 24 bits can no longer bleed into the CAID portion of the key.
+        - hardened WebIF service-label aggregation
+            -> Reader, loadbalancer whitelist, and user service selections now keep the previous field value if dynamic label allocation fails instead of saving a partial or empty list.
         - fixed emmcache/emmstat file path handling
             -> When emmlogdir is configured, oscam.emmcache and oscam.emmstat are saved/loaded from emmlogdir again.
             -> When emmlogdir is not configured, the v13 temp-directory fallback is preserved.

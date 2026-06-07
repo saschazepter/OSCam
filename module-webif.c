@@ -2752,23 +2752,41 @@ static char *send_oscam_reader_config(struct templatevars *vars, struct uriparam
 			char *servicelabelslb = NULL;
 			size_t servicelabels_cap = 0;
 			size_t servicelabelslb_cap = 0;
+			bool servicelabels_ok = true;
+			bool servicelabelslb_ok = true;
 
 			for(i = 0; i < (*params).paramcount; ++i)
 			{
 				if((strcmp((*params).params[i], "reader")) && (strcmp((*params).params[i], "action")))
 				{
 					if(!strcmp((*params).params[i], "services"))
-						{ append_service_label_dyn(&servicelabels, &servicelabels_cap, (*params).values[i]); }
+					{
+						if(servicelabels_ok && !append_service_label_dyn(&servicelabels, &servicelabels_cap, (*params).values[i]))
+						{
+							servicelabels_ok = false;
+						}
+					}
 					else if(!strcmp((*params).params[i], "lb_whitelist_services"))
-						{ append_service_label_dyn(&servicelabelslb, &servicelabelslb_cap, (*params).values[i]); }
+					{
+						if(servicelabelslb_ok && !append_service_label_dyn(&servicelabelslb, &servicelabelslb_cap, (*params).values[i]))
+						{
+							servicelabelslb_ok = false;
+						}
+					}
 					else
 						/*if(cs_strlen((*params).values[i]) > 0)*/
 						{ chk_reader((*params).params[i], (*params).values[i], rdr); }
 				}
 				//printf("param %s value %s\n",(*params).params[i], (*params).values[i]);
 			}
-			chk_reader("services", servicelabels ? servicelabels : "", rdr);
-			chk_reader("lb_whitelist_services", servicelabelslb ? servicelabelslb : "", rdr);
+			if(servicelabels_ok)
+				{ chk_reader("services", servicelabels ? servicelabels : "", rdr); }
+			else
+				{ tpl_addMsg(vars, "Reader services were not updated: out of memory"); }
+			if(servicelabelslb_ok)
+				{ chk_reader("lb_whitelist_services", servicelabelslb ? servicelabelslb : "", rdr); }
+			else
+				{ tpl_addMsg(vars, "Reader loadbalancer whitelist services were not updated: out of memory"); }
 			NULLFREE(servicelabels);
 			NULLFREE(servicelabelslb);
 
@@ -4103,6 +4121,7 @@ static char *send_oscam_user_config_edit(struct templatevars *vars, struct uripa
 		{
 			char *servicelabels = NULL;
 			size_t servicelabels_cap = 0;
+			bool servicelabels_ok = true;
 
 			for(i = 0; i < (*params).paramcount; i++)
 			{
@@ -4113,12 +4132,20 @@ static char *send_oscam_user_config_edit(struct templatevars *vars, struct uripa
 				{
 
 					if(!strcmp((*params).params[i], "services"))
-						{ append_service_label_dyn(&servicelabels, &servicelabels_cap, (*params).values[i]); }
+					{
+						if(servicelabels_ok && !append_service_label_dyn(&servicelabels, &servicelabels_cap, (*params).values[i]))
+						{
+							servicelabels_ok = false;
+						}
+					}
 					else
 						{ chk_account((*params).params[i], (*params).values[i], account); }
 				}
 			}
-			chk_account("services", servicelabels ? servicelabels : "", account);
+			if(servicelabels_ok)
+				{ chk_account("services", servicelabels ? servicelabels : "", account); }
+			else
+				{ tpl_addMsg(vars, "User services were not updated: out of memory"); }
 			NULLFREE(servicelabels);
 
 			refresh_oscam(REFR_CLIENTS);
