@@ -69,6 +69,7 @@ Version History:
         - changes to low-entropy function
             -> Move entropy-based fake CW detection after null and malformed CW rejection so structurally invalid CWs are classified by the existing hard checks first.
             -> Reuse the existing half-CW entropy threshold for each 8-byte part of FULL CWs, while keeping the full-CW threshold for the whole 16-byte CW. This catches weak FULL CWs where both halves are technically nonzero but one or both halves have very low entropy.
+            -> HALF CW entropy now measures only the active 8-byte half so valid HALF CWs are not penalized by the expected empty half.
         - updated reader and CacheEX HALF CW format checks
             -> VideoGuard HALF CW validation now uses a const-safe local copy and logs wrong odd/even half placement, empty halves, and malformed CWs more clearly.
             -> Unconditional FULL CW enforcement was removed so non-VideoGuard CAIDs are not forced to provide both CW halves.
@@ -92,6 +93,8 @@ Version History:
         - hardened CacheEX cachematch CPS key creation
             -> CPS keys are now built through a shared helper using the explicit 16-bit CAID, 24-bit provider, 16-bit service layout.
             -> Valid provider IDs keep identical behavior; malformed provider IDs above 24 bits can no longer bleed into the CAID portion of the key.
+        - hardened CacheEX cachematch CW selection
+            -> cachematch still bypasses odd/even matching, but CWs already marked bad by CW cyclecheck are no longer selected.
         - hardened WebIF service-label aggregation
             -> Reader, loadbalancer whitelist, and user service selections now keep the previous field value if dynamic label allocation fails instead of saving a partial or empty list.
         - hardened float config parsing

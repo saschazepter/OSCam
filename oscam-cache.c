@@ -360,7 +360,7 @@ CW *get_first_cw(ECMHASH *ecmhash, ECM_REQUEST *er
 	while (j) {
 		cw = get_data_from_node(j);
 #ifdef CS_CACHEEX_AIO
-		if (cw && (cpsHit || (cw->odd_even == get_odd_even(er) && !cw->got_bad_cwc && !cw->dont_use)))
+		if (cw && !cw->got_bad_cwc && (cpsHit || (cw->odd_even == get_odd_even(er) && !cw->dont_use)))
 #else
 		if(cw && cw->odd_even == get_odd_even(er) && !cw->got_bad_cwc)
 #endif
