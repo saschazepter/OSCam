@@ -58,11 +58,8 @@ float strToFloatVal(char *value, float defaultvalue)
 	char *ptr = normalized;
 	ptr = strstr(ptr, search_decpoint);
 
-	while (ptr != NULL)
-	{
-		*ptr = replace_decpoint[0];
-		break;
-	}
+	if(ptr)
+		{ *ptr = replace_decpoint[0]; }
 
 	errno = 0; // errno should be set to 0 immediately before calling strtod
 	double i = strtod(normalized, NULL);
