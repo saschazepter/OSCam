@@ -80,11 +80,15 @@ static inline uint8_t checkECMD5CW(uint8_t *ecmd5_cw)
 	return 0;
 }
 
-// dropbadcws: if enabled on a reader, reject CWs flagged as bad by CW-cycle-check
+// dropbadcws: if enabled globally or on a reader, reject CWs flagged as bad by CW-cycle-check
 // (e.g. cycle mismatch/old cycle) even when they are localgenerated.
 static int should_drop_bad_cw(struct s_reader *reader, const char *user, const char *er_ecmf, const char *c_reader)
 {
-	if (reader && reader->dropbadcws)
+#ifdef CS_CACHEEX_AIO
+	if(cfg.dropbadcws || (reader && reader->dropbadcws))
+#else
+	if(reader && reader->dropbadcws)
+#endif
 	{
 		cs_log("cyclecheck [Bad CW Cycle] for: %s %s from: %s -> lg-flagged -> but drop bad CWs", user, er_ecmf, c_reader);
 		return 1;
@@ -824,8 +828,18 @@ uint8_t checkcwcycle(struct s_client *client, ECM_REQUEST *er, struct s_reader *
 		}
 		else
 		{
-			cs_log("cyclecheck [Bad CW Cycle] for: %s %s from: %s -> ECM Answer is too OLD -> lg-flagged CW -> do nothing", user, er_ecmf, c_reader); //D_CWC| D_TRACE
-			break;
+			if(should_drop_bad_cw(reader, user, er_ecmf, c_reader))
+			{
+				count_nok(client);
+				snprintf(er->cwc_msg_log, sizeof(er->cwc_msg_log), "cwc NOK(old)");
+				cs_log("cyclecheck [Bad CW Cycle] for: %s %s from: %s -> ECM Answer is too OLD -> drop cw (ECM Answer)", user, er_ecmf, c_reader); //D_CWC| D_TRACE
+				return 0;
+			}
+			else
+			{
+				cs_log("cyclecheck [Bad CW Cycle] for: %s %s from: %s -> ECM Answer is too OLD -> lg-flagged CW -> do nothing", user, er_ecmf, c_reader); //D_CWC| D_TRACE
+				break;
+			}
 		}
 #endif
 

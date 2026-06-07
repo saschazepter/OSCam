@@ -1,0 +1,75 @@
+==>> cacheex-aio summary
+
+Base Version: cacheex-aio_1.1.v42.p1
+
+Version History:
+
+    >>> cacheex-aio_teminvictus_v01
+        - removed function "cacheex_drop_pattern"
+        - customized some labels in the web interface
+
+    >>> cacheex-aio_teminvictus_v02
+        - added node id change detection
+            -> cacheex_nodeid_change_detect = 0|1 (default 0)
+            -> cacheex_nodeid_check_time = seconds // time in seconds (default 60)
+
+    >>> cacheex-aio_teminvictus_v03
+        - fixed webinterface. "show in status" would always display reader/user/ecm info, when one option was checked. now it is possible again to only show one info.
+
+    >>> cacheex-aio_teminvictus_v04
+        - small adjustments / bug fixes
+
+    >>> cacheex-aio_teminvictus_v05
+        - changed cacheex_nodeid_check_time = hours // time in hours (default 24)
+        - added cacheex_nodeid_display_time = hours // time in hours (default 24)
+        - remove option block_halfCW_nonNDS + block_halfCW_nonNDS_list. not longer needed since 11877
+
+    >>> cacheex-aio_teminvictus_v06
+        - added "Block half CW on non NDS" from Onkelatze
+
+    >>> cacheex-aio_teminvictus_v07
+        - added "Loadbalancer - fallback adjustment" from lpm11
+            -> possible to set "lb_nfb_readers = 0"
+            -> when only one reader is available and double check is activated, force_reopen = 1 will be set
+        - added "fakecws" from onkelatze
+            -> oscam.fakecws now accepts CWs with wrong checksum
+
+    >>> cacheex-aio_teminvictus_v09
+        - added "Drop Local Fakes" from Onkelatze
+            -> LG marked CWs are now also dropped if Bad CW is detected
+        - added various patches from lpm11
+            -> 001-fix-date-monitor // Do not know if anyone uses Monitor module, but there is a patch to print date|time instead of time twice
+            -> 004-correct-sleep-time-on-signal // Simplify implementation of sleep; also fix invalid sleep time when sleep was interrupted by EINTR
+            -> 006-cleanup-des-newcamd // Drop dead code in newcamd module - des_key_spread will never leave key[7] non-null - v2mask and getmask would never be executed
+            -> 007-optimize-gc // Let's drop 250 locks and use just one for any garbage-collector activity. This would reduce ~30000 syscalls per minute.
+            -> 009-fix-crashes // Security patch for crashes and out-of-the-bound access issues; also fix rare crashes on Nagravision (not merlin), that should not free carddata after failed initialization (code in reader-common.c would do it)
+            -> 012-drop-unused-bn-code // elimination of dead code and asserts in BigNum implementation (asserts would crash the thread, while potential errors are not critical and already handled by implementation)
+            -> 013-optimize-bn // let's update BN code for some optimizations (taken from OpenSSL implementation) - speed gains for x86_64 and ARM CPUs
+            -> 022-optimize-reader-nagracak7 // Small optimizations for Nagravision Merlin code; without functional changes
+
+    >>> cacheex-aio_teminvictus_v09
+        - fix errors
+
+    >>> cacheex-aio_teminvictus_v10
+        - remove "Loadbalancer - fallback adjustment". included in master since 11905
+
+    >>> cacheex-aio_teminvictus_v11
+        - remove various patches from lpm11, included in master
+        - updated "Block half CW on non NDS" from Onkelatze
+        - updated "Drop Local Fakes" from Onkelatze
+        - cleanup unused code
+
+    >>> cacheex-aio_teminvictus_v11
+        - Node ID Change -> adjusted and improved
+
+    >>> cacheex-aio_teminvictus_v12
+        - changes to low-entropy function
+
+    >>> cacheex-aio_teminvictus_v13
+        - changes to low-entropy function
+            -> Move entropy-based fake CW detection after null and malformed CW rejection so structurally invalid CWs are classified by the existing hard checks first.
+            -> Reuse the existing half-CW entropy threshold for each 8-byte part of FULL CWs, while keeping the full-CW threshold for the whole 16-byte CW. This catches weak FULL CWs where both halves are technically nonzero but one or both halves have very low entropy.
+        - Update reader and CacheEX CW format failure logs to distinguish FULL CWs, HALF CWs, wrong odd/even half placement, empty halves, and malformed CWs. Count both HALF-expected and FULL-expected CacheEX format failures in ERR BADHALF so  the WebIF statistic represents all bad HALF/FULL CW layout errors, and update the counter comments accordingly.
+        - updated dropbadcws handling for CW cyclecheck
+            -> LG/localgenerated CWs with a bad CW cycle are now dropped when global dropbadcws or reader dropbadcws is enabled.
+            -> Bad-cycle CWs from the internal cache are skipped when global dropbadcws is enabled.

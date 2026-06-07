@@ -1,0 +1,587 @@
+version: 1.3
+tem_invictus
+
+***************************
+*** dropbadcws (global) ***
+***************************
+
+Global variant of the reader option dropbadcws. When enabled (set to 1), OSCam rejects CWs that are detected as bad by the checksum/bad-CW checks or by CW cyclecheck. For normal ECM reader answers this sets the result to "not found"; for CacheEX pushed CWs the push is dropped; for internal-cache CWs with a bad cyclecheck result the cache answer is skipped.
+
+Important notes:
+    - The normal CacheEX push checksum check always drops CWs with a broken checksum when checksum testing is active. This does not depend on dropbadcws.
+    - dropbadcws mainly controls what happens in the additional "Probably got bad CW" checks, for example CacheEX reader pushes where a CW looks like a bad 64-bit/NDS CW, and normal reader answers with wrong CW checksums.
+    - CW cyclecheck normally lets lg-flagged/localgenerated CWs pass even when the cycle result is bad. With dropbadcws enabled globally, or enabled on the answering reader, these lg-flagged bad-cycle CWs are rejected too.
+    - The global option is also used for bad-cycle CWs from the internal cache, where no reader-specific dropbadcws option is available.
+    - If disabled (set to 0, default), these suspicious CWs are logged but not rejected by this option. In the normal reader path OSCam may repair checksum bytes when possible; CacheEX reader pushes are logged and continue through the CacheEX path.
+    - The global option is also honored together with per-reader dropbadcws; if either the reader option or this global option is enabled, the affected bad CW is dropped.
+
+Debug level 512 (CACHEEX): 
+    - Probably got pushed bad CW from cacheex reader: [READER_LABEL], caid [CAID], srvid [SRVID], lg: [LG_FLAG], hop: [HOP_COUNT], src-nodeid [NODE_ID]X [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - Probably got pushed bad CW from cacheex reader: [READER_LABEL], caid [CAID], srvid [SRVID] - dropping CW, lg: [LG_FLAG], hop: [HOP_COUNT], src-nodeid [NODE_ID]X [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+
+Normal log:
+    - Probably got bad CW from reader: [READER_LABEL], caid [CAID], srvid [SRVID] ([ECM_MD5]) - dropping CW, lg: [LG_FLAG]
+    - Probably got bad CW from reader: [READER_LABEL], caid [CAID], srvid [SRVID] ([ECM_MD5]), lg: [LG_FLAG]
+    - cyclecheck [Bad CW Cycle] for: [USER] [ECM_INFO] from: [READER_LABEL] -> lg-flagged -> but drop bad CWs
+    - cyclecheck [Bad CW Cycle] for: [USER] [ECM_INFO] from: [READER_LABEL] -> ECM Answer is too OLD -> drop cw (ECM Answer)
+    - cyclecheck [BAD CW Cycle] from Int. Cache detected.. {client [USER], caid [CAID], srvid [SRVID]} [check_cache] -> skip cache answer
+
+config:
+    oscam.conf => [global]
+    dropbadcws = 0|1 (default 0)
+
+WEBINTERFACE OPTION:
+    "Drop CWs with wrong checksum (global):"
+
+***************************
+*** cacheex_block_nodes ***
+***************************
+
+This option enables the global CacheEX node blocklist. When enabled, OSCam checks incoming CacheEX pushed CWs against the node IDs in cacheex_block_nodes_list. It blocks CWs from a listed source node ID; if cacheex_block_nodes_anywhere is also enabled, it also blocks CWs when a listed node appears anywhere in the received node path.
+
+The action taken for a blocklisted CW depends on related options:
+    - cacheex_block_nodes_cw_block = 1: mark the CW as blacklisted/don't-use globally.
+    - cacheex_drop_block_or_not_allowlisted = 1: drop the CW immediately.
+    - both disabled: mark the CW as don't-use, but keep sharing it as "share the fakes".
+
+Additional notes:
+    - cacheex_block_nodes only enables the check. Static node IDs must be configured with cacheex_block_nodes_list.
+    - If cacheex_block_fakecws_entropy is enabled, low-entropy/fake CW detection can dynamically add the source node to this blocklist when cacheex_block_nodes is enabled.
+    - Dynamically added entries can expire after cacheex_block_nodes_time seconds. Static entries from cacheex_block_nodes_list are permanent.
+    - If cacheex_wl_nodes is enabled, the normal global whitelist check is used instead of this plain global blocklist path.
+
+Debug level 512 (CACHEEX):
+    - push received from blocklisted node: [NODE_ID]X -> CW blacklisted - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received from blocklisted node: [NODE_ID]X -> dropped - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received from blocklisted node: [NODE_ID]X -> share the fakes - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+
+config:
+    oscam.conf => [cache]
+    cacheex_block_nodes = 0|1 (default 0)
+    cacheex_block_nodes_list = nodeid[,nodeid]
+
+WEBINTERFACE OPTION:
+    "Block source nodeid:"
+
+*****************************
+*** cacheex_bl_nodes_caid ***
+*****************************
+
+This option enables the CacheEX CAID/node blocklist. When enabled, OSCam checks incoming CacheEX pushed CWs against cacheex_bl_nodes_caid_list entries in the format caid:nodeid. A CW is blocklisted when both the incoming CAID and the source node ID match an entry.
+
+The action is controlled by cacheex_block_nodes_cw_block and cacheex_drop_block_or_not_allowlisted:
+    - cacheex_block_nodes_cw_block = 1: mark the CW as blacklisted/don't-use globally.
+    - cacheex_drop_block_or_not_allowlisted = 1: drop the CW immediately.
+    - both disabled: mark the CW as don't-use, but keep sharing it as "share the fakes".
+
+If cacheex_bl_nodes_caid_anywhere is enabled, the same CAID/node blocklist can also match node IDs found in the received node path, not only the direct source node. Whitelisted CAID/node entries from cacheex_wl_nodes_caid_list are checked first; if the CW is whitelisted, this CAID blocklist path is skipped for that CW.
+
+Debug level 512 (CACHEEX):
+    - push received caid [CAID] from blocklisted node: [NODE_ID]X -> CW blacklisted - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received caid [CAID] from blocklisted node: [NODE_ID]X -> dropped - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received caid [CAID] from blocklisted node: [NODE_ID]X -> share the fakes - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+
+config:
+    oscam.conf => [cache]
+    cacheex_bl_nodes_caid = 0|1 (default 0)
+    cacheex_bl_nodes_caid_list = caid:nodeid[;caid:nodeid]
+
+WEBINTERFACE OPTION:
+    "Block source nodeid by CAID:"
+
+************************
+*** cacheex_wl_nodes ***
+************************
+
+The cacheex_wl_nodes option enables the global CacheEX node whitelist. When enabled, incoming CacheEX pushed CWs are checked against cacheex_wl_nodes_list. CWs from source node IDs not in the list are either dropped or marked don't-use, depending on cacheex_drop_block_or_not_allowlisted.
+
+Important: this global whitelist path is checked instead of the plain global cacheex_block_nodes path. CAID-specific whitelist/blocklist checks are handled earlier and can still apply before this global whitelist check.
+
+Debug level 512 (CACHEEX):
+    - push received from not whitelisted src-id: [NODE_ID]X -> dropped - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received from not whitelisted src-id: [NODE_ID]X -> share the fakes - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+
+config:
+    oscam.conf => [cache]
+    cacheex_wl_nodes = 0|1 (default 0)
+    cacheex_wl_nodes_list = nodeid[,nodeid]
+
+WEBINTERFACE OPTION:
+    "Whitelist source nodeid ONLY:"
+
+*****************************
+*** cacheex_wl_nodes_caid ***
+*****************************
+
+The cacheex_wl_nodes_caid option enables a CAID/node whitelist for CacheEX. Entries are configured in cacheex_wl_nodes_caid_list as caid:nodeid. For CAIDs that appear in this list, a pushed CW from a non-whitelisted source node is either dropped or marked don't-use, depending on cacheex_drop_block_or_not_allowlisted.
+
+Only CAIDs present in cacheex_wl_nodes_caid_list are enforced by this option. If a CAID has no whitelist entry at all, this option does not reject CWs for that CAID.
+
+Whitelisted CAID/node matches are detected before the CAID blocklist path. If cacheex_wl_nodes_caid_prio is enabled, matching CWs also get the priority flag.
+
+Debug level 512 (CACHEEX):
+    - push received caid [CAID] from _whitelisted_ er->cacheex_srcid: [NODE_ID]X  cacheex_node_entry->nodeid: [NODE_ID]X - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received caid [CAID] from not whitelisted src-id: [NODE_ID]X -> dropped [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received caid [CAID] from not whitelisted src-id: [NODE_ID]X -> share the fakes [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+
+config:
+    oscam.conf => [cache]
+    cacheex_wl_nodes_caid = 0|1 (default 0)
+    cacheex_wl_nodes_caid_list = caid:nodeid[;caid:nodeid]
+
+WEBINTERFACE OPTION:
+    "Whitelist source nodeid by CAID:"
+
+************************************
+*** cacheex_block_nodes_cw_block ***
+************************************
+
+cacheex_block_nodes_cw_block controls the strongest action for CWs that already matched one of the node blocklists. When enabled (set to 1), OSCam marks the matching CW as blacklisted/don't-use globally by setting the CacheEX don't-use state.
+
+This option does not define which nodes are blocked by itself. It is applied after a match from cacheex_block_nodes/cacheex_block_nodes_list or cacheex_bl_nodes_caid/cacheex_bl_nodes_caid_list. If the "anywhere" options are enabled, those checks can also match nodes in the received node path.
+
+Debug level 512 (CACHEEX): 
+    - push received from blocklisted node: [NODE_ID]X -> CW blacklisted - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received caid [CAID] from blocklisted node: [NODE_ID]X -> CW blacklisted - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+
+config:
+    oscam.conf => [cache]
+    cacheex_block_nodes_cw_block = 0|1 (default 0)
+
+WEBINTERFACE OPTION:
+    "Block all CWs globally from a blocked node:"
+
+************************************
+*** cacheex_block_nodes_anywhere ***
+************************************
+
+When enabled (set to 1), the global cacheex_block_nodes check also matches blocklisted node IDs that appear anywhere in the received node path/chain. When disabled, cacheex_block_nodes only checks the direct CacheEX source node ID.
+
+    - If disabled (default=0): Only blocks CWs directly from blocked source nodes
+    - If enabled (=1): Blocks CWs if a blocked node appears anywhere in the forwarding chain/path
+
+Debug level 512 (CACHEEX):
+    - push received from blocklisted node: [NODE_ID]X -> CW blacklisted - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received from blocklisted node: [NODE_ID]X -> dropped - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received from blocklisted node: [NODE_ID]X -> share the fakes - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+
+config:
+    oscam.conf => [cache]
+    cacheex_block_nodes_anywhere = 0|1 (default 0)
+
+WEBINTERFACE OPTION:
+    "Block CWs when they pass through a blocked node ID:"
+
+**************************************
+*** cacheex_bl_nodes_caid_anywhere ***
+**************************************
+
+When enabled (set to 1), the CAID/node blocklist also checks the received node path. A CW matches when the incoming CAID matches the blocklist entry and the listed node ID appears in the path, not only when it is the direct source node.
+
+    - If disabled (default=0): Only blocks CWs directly from blocked source nodes
+    - If enabled (=1): Blocks CWs for the matching CAID if a blocked node appears anywhere in the forwarding chain/path
+
+Debug level 512 (CACHEEX):
+    - cacheex_bl_nodes_caid_anywhere -> er->csp_lastnodes HIT! nodeid: [NODE_ID]X obj->nodeid: [NODE_ID]X
+    - autodetected-flag && dbl@byte - blocked nodeid: [NODE_ID]X - count: [COUNT]
+
+config:
+    oscam.conf => [cache]
+    cacheex_bl_nodes_caid_anywhere = 0|1 (default 0)
+
+WEBINTERFACE OPTION:
+    "Block CWs by CAID when they pass through a blocked node ID:"
+
+*********************************************
+*** cacheex_drop_block_or_not_allowlisted ***
+*********************************************
+
+When enabled (set to 1):
+    - CWs from blocked nodes will be dropped completely (not shared/forwarded)
+    - CWs from nodes not in an enabled whitelist will also be dropped
+
+When disabled (set to 0):
+    - CWs from blocked/non-whitelisted nodes are marked as "don't use" but are still shared
+    - These CWs are flagged with er->cw_dont_use = 1 but remain in the system
+    - The CWs can still be processed by other parts of the system, just marked as potentially unreliable
+
+Debug level 512 (CACHEEX):
+    - push received from not whitelisted src-id: [NODE_ID]X -> dropped - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received from not whitelisted src-id: [NODE_ID]X -> share the fakes - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received caid [CAID] from not whitelisted src-id: [NODE_ID]X -> dropped [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received caid [CAID] from not whitelisted src-id: [NODE_ID]X -> share the fakes [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received from blocklisted node: [NODE_ID]X -> dropped - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received from blocklisted node: [NODE_ID]X -> share the fakes - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received caid [CAID] from blocklisted node: [NODE_ID]X -> dropped - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - push received caid [CAID] from blocklisted node: [NODE_ID]X -> share the fakes - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+
+config:
+    oscam.conf => [cache]
+    cacheex_drop_block_or_not_allowlisted = 0|1 (default 0)
+
+WEBINTERFACE OPTION:
+    "Drop CWs if they are blocklisted or not in allowlist:"
+
+**********************************
+*** cacheex_wl_nodes_caid_prio ***
+**********************************
+
+This option gives priority to CWs that match cacheex_wl_nodes_caid_list. When enabled, a matching CAID/node whitelist entry sets the CW priority flag (er->cw_count |= 0x10000000).
+
+It can be used together with cacheex_wl_nodes_caid, or by itself. By itself it marks matching entries as priority but does not reject non-whitelisted CWs.
+
+Debug level 512 (CACHEEX):
+    - push received caid [CAID] from _whitelisted_ (+prio) er->cacheex_srcid: [NODE_ID]X  cacheex_node_entry->nodeid: [NODE_ID]X - [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+
+config:
+    oscam.conf => [cache]
+    cacheex_wl_nodes_caid_prio = 0|1 (default 0)
+
+WEBINTERFACE OPTION:
+    "Whitelist source nodeid PRIO:"
+
+******************************
+*** nodeid change detector ***
+******************************
+
+This function tracks the CacheEX node ID received from a peer and detects when it changes. The first seen node ID is stored without logging a change. On later ID answers, if the node ID differs from the stored one and cacheex_nodeid_change_detect is enabled, OSCam logs the change and can mark the peer as a node-ID changer in the web interface.
+
+cacheex_nodeid_check_time defines how far back the previous node-ID change may be to count as "changed recently". A value of 0 or less means infinite timeframe. cacheex_nodeid_display_time controls how long the detected status stays visible; 0 or less keeps it visible indefinitely.
+
+Debug level 512 (CACHEEX):
+    - cacheex: received id answer from [READER_LABEL]: [NODE_ID]X [previous nodeid: [NODE_ID]X ] nodeid change detection set to infinite timeframe
+    - cacheex: received id answer from [READER_LABEL]: [NODE_ID]X [previous nodeid: [NODE_ID]X ] nodeid changed in the last [NODEID_CHECK_TIME]h!
+    - cacheex: received id answer from [READER_LABEL]: [NODE_ID]X [previous nodeid: [NODE_ID]X ] but nodeid NOT changed in the last [NODEID_CHECK_TIME]h!
+config:
+    oscam.conf => [cache]
+    cacheex_nodeid_change_detect = 0|1 (default 0)
+    cacheex_nodeid_check_time = hours // time in hours (default 24) (0 = infinite)
+    cacheex_nodeid_display_time = hours // time in hours (default 24) (0 = infinite)
+
+WEBINTERFACE OPTION:
+    "Enable detection:"
+    "Check timeframe:"
+    "Display time:"
+
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+BASE VERSION EXPLANATIONS FOR CX-AIO 1.1
+
+*****************************
+*** cx-cw-srcid-dupe-drop ***
+*****************************
+
+In the trunk version all incoming CacheEX-CWs are increasing the cw-counter, without checking their source-nodeid. So it could be possible that you see a cw-counter of X (e.g. 10) even though it actually comes from one source-nodeid. cacheex_cw_check/cacheex_cw_check_for_push settings have to be checked/adjusted, as it may be that you don't have as many CW sources as you might suspect.
+
+Debug level 512 (CACHEEX):
+    - got CW with same src-id: [NODE_ID]X - hop1-id: [NODE_ID]X - cw-count not increased
+
+**********************************
+*** oscam.whitelist - h-option ***
+**********************************
+
+oscam.whitelist now has an h-option built in to populate the global ecm-header-whitelist table.
+The content of oscam.whitelist has priority/overwrites the settings from oscam.conf [global] => ecm_hdr_whitelist when h-options are present. The first h-option clears the existing global table, and later h-options are appended.
+
+The header whitelist check still requires oscam.conf [global] => ecm_hdr_whitelist_global = 1.
+
+Example: If you add the following line to your oscam.whitelist file:
+
+    0B00@000000:h1A2B3C4D
+
+This will add ECM header value 1A2B3C4D for CAID 0x0B00 and PROVID 000000 to the global ECM header whitelist table. If ecm_hdr_whitelist_global = 1 is enabled, ECMs for that CAID/PROVID must match the configured header entry; otherwise they are rejected by the header whitelist check. If you also set ecm_hdr_whitelist in oscam.conf, h-options from oscam.whitelist take priority as described above.
+
+********************************************
+*** disable double_check on local reader ***
+********************************************
+
+In CX-AIO builds, double_check is skipped only when the CW is both lg-flagged and supplied by a local reader (physical local reader or reader matching localcards). A CW that is only lg-flagged, or only from a local reader without the lg flag, can still go through the normal double_check condition.
+
+**************************
+*** cacheex_multiplier ***
+**************************
+
+ATTENTION!!! => cacheex_cw_check/cacheex_cw_check_for_push settings have to be checked/adjusted, as you adjust the cw-counter
+
+cacheex_multiplier is a configuration option for CacheEX accounts and readers. It changes how much the cached CW count is increased when a CW is received from that CacheEX source. If the multiplier is greater than 1, the CW count is increased by the multiplier value instead of by 1.
+
+This affects CW-count based decisions such as cacheex_cw_check/cacheex_cw_check_for_push thresholds. It is only applied when the incoming CW is not marked don't-use and is not a duplicate from the same source node ID.
+
+    - It is configurable per account and per reader
+    - The default value is 0. Values 0 and 1 behave like the normal +1 count.
+
+config:
+    oscam.server / oscam.user => [account] or [reader]
+    cacheex_multiplier = <value> // multiplier value (default 0)
+
+WEBINTERFACE OPTION:
+    "Cache-EX multiplier:"
+
+**********************************
+*** crc-check enabled only for ***
+**********************************
+
+enablecrccws enables "only-for" mode for CW checksum testing. In this mode, the normal CW checksum test is applied to CAID/PROVID pairs listed in enablecrccws_only_for. Services with disablecrccws_only_for_exception = 1 are treated as exceptions in the follow-up bad-CW checks.
+
+Be careful with Videoguard/NDS CAIDs using 48-bit CWs. In this AIO code path, CWs outside the enabled checksum list can still hit the additional "Probably got bad CW" detection; with dropbadcws enabled those suspicious CWs can be dropped. Add CAIDs/providers that need normal checksum handling to enablecrccws_only_for.
+
+config:
+    oscam.conf => [global]
+    enablecrccws = 0|1 (default 0)
+    enablecrccws_only_for = CAID:PROVID[,PROVID;CAID:PROVID]
+
+WEBINTERFACE OPTION:
+    "CW checksum test 'only-for-mode':"
+    "CW checksum test only for:"
+
+********************************************************
+*** cacheex_cw_check_for_push_disable_lg_passthrough ***
+********************************************************
+
+This option modifies the behavior of the CacheEX CW check for push logic regarding LG-flagged (localgenerated) CWs. When enabled (set to 1), LG-flagged CWs will not bypass the cacheex_cw_check_for_push counter; they are treated like any other CW and only pushed when the counter threshold is reached. When disabled (set to 0, default), LG-flagged CWs are always pushed immediately, regardless of the counter, allowing faster forwarding of locally generated CWs.
+
+    Enabled (1): LG-flagged CWs are subject to the push counter and are only forwarded when the counter is reached.
+    Disabled (0, default): LG-flagged CWs bypass the push counter and are forwarded immediately.
+
+config:
+    oscam.server / oscam.user => [account] or [reader]
+    cacheex_cw_check_for_push_disable_lg_passthrough = 0|1 (default 0)
+
+WEBINTERFACE OPTION:
+    "disable LG passthrough"
+
+***************************************
+*** cacheex_cwcheck_disable_lg_prio ***
+***************************************
+
+When enabled (cacheex_cwcheck_disable_lg_prio = 1), the CacheEX cache lookup CW-check ignores the artificial LG/prio count bits before comparing the CW count with the configured cacheex_cw_check threshold. In code, the LG mask 0x0F000000 and prio mask 0x10000000 are removed from the count used for the check.
+
+This makes LG/prio-marked CWs pass the same count threshold as normal CWs during cache lookup.
+
+config:
+    oscam.conf => [cache]
+    cacheex_cwcheck_disable_lg_prio= 0|1 (default 0)
+
+WEBINTERFACE OPTION:
+    "CacheEx CW Check (disable lg prio)"
+
+**************************
+*** maxhop(lg) by caid ***
+**************************
+
+This option allows you to set a maximum hop value for CacheEX traffic on a per-CAID basis. For each specified CAID, you can define the maximum number of hops that CWs (Control Words) are allowed to travel through the cache network before being considered invalid or ignored. This helps limit the propagation of CWs for specific CAIDs, improving cache reliability and reducing the risk of stale or unreliable CWs.
+
+config:
+    oscam.server / oscam.user => [account] or [reader]
+    cacheex_maxhop_caid = caid:maxhop[,n]
+    cacheex_maxhop_lg_caid = caid:maxhop[,n]
+
+WEBINTERFACE OPTION:
+    "Cache-EX Maxhop per Caid:"
+    "Cache-EX Maxhop LG per Caid:"
+
+**************************************
+*** cacheex global maxhop settings ***
+**************************************
+
+When enabled (cacheex_global_maxhop = 1), the global maxhop settings from [cache] are used before per-account/per-reader CacheEX maxhop settings. cacheex_maxhop controls the normal hop limit, cacheex_maxhop_lg controls the limit for lg-flagged CWs, and the *_caid options can override those values per CAID.
+
+The default fallback maxhop is 10 when no more specific value is configured. The hop limit is used when receiving CacheEX CWs with too many nodes and when deciding whether to push CWs further.
+
+Debug level 512 (CACHEEX):
+    - cacheex: nodelist reached [MAXHOP] nodes, no push
+    - cacheex: nodelist reached [MAXHOP] nodes(non-lg) or reached [MAXHOP_LG] nodes(lg), no push
+
+config:
+    oscam.conf => [cache]
+    cacheex_global_maxhop = 0|1 (default 0)
+    cacheex_maxhop = n
+    cacheex_maxhop_lg = n
+    cacheex_maxhop_caid = caid:maxhop[,n]
+    cacheex_maxhop_lg_caid = caid:maxhop[,n]
+
+WEBINTERFACE OPTION:
+    "Cache-EX GLOBAL Maxhop:"
+    "Cache-EX Maxhop:"
+    "Cache-EX Maxhop LG:"
+    "Cache-EX Maxhop per Caid:"
+    "Cache-EX Maxhop LG per Caid:"
+
+***********************************
+*** global ecm header whitelist ***
+***********************************
+
+This global configuration option enables ECM header whitelisting in CX-AIO builds. When ecm_hdr_whitelist_global is enabled and ecm_hdr_whitelist has entries, OSCam checks the beginning bytes of the ECM against the configured CAID/PROVID/header entries.
+
+    - CAID 0000/FFFF and PROVID 000000 can act as wildcard-style entries depending on how the parser normalizes the value.
+    - Multiple header entries can be configured per CAID/PROVID.
+    - In CX-AIO, h-options from oscam.whitelist populate the same global ecm_hdr_whitelist table. The first h-option clears/replaces previous entries, then later h-options are appended.
+    - If ecm_hdr_whitelist_global is disabled, this global AIO check is not active.
+
+config:
+    oscam.conf => [global]
+    ecm_hdr_whitelist_global = 0|1 (default 0)
+    ecm_hdr_whitelist = [CAID]@[PROVID]:[HEADER][,CAID@PROVID:HEADER...]
+
+WEBINTERFACE OPTION:
+    "Global ECM header-whitelist (enable):"
+    "Global ECM header-whitelist:"
+
+**********************
+*** low-entropy cw ***
+**********************
+
+The cacheex_block_fakecws_entropy feature checks incoming CacheEX pushed CWs for suspiciously low entropy, which can indicate fake or invalid CWs. It uses Shannon entropy against the 16-byte CW and, depending on whether the CW is detected as FULL or HALF, compares it with the configured full/half thresholds.
+
+When a CW fails the entropy check, OSCam logs it, increments CacheEX low-entropy error counters, sets the CW to don't-use, and marks the stage as 3. If cacheex_block_nodes is also enabled, the source node ID is inserted or refreshed in the dynamic global blocklist.
+
+Normal log:
+    - push received cw(low entropy) from cacheex-peer: [READER_LABEL], caid [CAID], srvid [SRVID], lg: [LG_FLAG], hop: [HOP_COUNT], src-nodeid [NODE_ID]X
+    - [low_entropy] FULL CW [CW_HEX] - entropy: [ENTROPY_CW] < [ENTROPY_FULL_VALUE]
+    - [low_entropy] FULL CW [CW_HEX] - first half entropy: [ENTROPY_CW] < [ENTROPY_HALF_VALUE]
+    - [low_entropy] FULL CW [CW_HEX] - second half entropy: [ENTROPY_CW] < [ENTROPY_HALF_VALUE]
+    - [low_entropy] HALF CW [CW_HEX] - entropy: [ENTROPY_CW] < [ENTROPY_HALF_VALUE]
+
+config:
+    oscam.conf => [cache]
+    cacheex_block_fakecws_entropy = 0|1 (default 0)
+    cacheex_block_fakecws_entropy_full = value for full CWs (default 0)
+    cacheex_block_fakecws_entropy_half = value for half CWs (default 0)
+
+WEBINTERFACE OPTION:
+    "Block CWs with low entropy:"
+
+********************************
+*** cacheex_block_nodes_time ***
+********************************
+
+Defines how long dynamically inserted global blocklist entries remain active, in seconds. Dynamic entries are inserted by the low-entropy fake-CW path when both cacheex_block_fakecws_entropy and cacheex_block_nodes are enabled.
+
+Static entries from cacheex_block_nodes_list are permanent and are not removed by this timeout. A value of 0 disables timeout cleanup for dynamic entries.
+
+config:
+    oscam.conf => [cache]
+    cacheex_block_nodes_time = seconds // time in seconds to block source-nodeid (default 0)
+
+WEBINTERFACE OPTION:
+    "Block source nodeid time:"
+
+********************************
+*** cacheex_block_nodes_list ***
+********************************
+
+This option specifies the static node IDs for the global CacheEX blocklist. It only has an effect when cacheex_block_nodes is enabled. Matching behavior and action are controlled by cacheex_block_nodes, cacheex_block_nodes_anywhere, cacheex_block_nodes_cw_block, and cacheex_drop_block_or_not_allowlisted.
+
+    - You can enter multiple node IDs, separated by commas.
+    - The blocklist is configurable via the web interface and in the config file.
+
+config:
+    oscam.conf => [cache]
+    cacheex_block_nodes_list = nodeID[,nodeID]
+
+WEBINTERFACE OPTION:
+    "Blocklist source nodeid:"
+
+********************************
+*** cacheex_wl_nodes_list    ***
+********************************
+
+This option specifies the static node IDs for the global CacheEX whitelist. It only has an effect when cacheex_wl_nodes is enabled. When enabled, source node IDs not in this list are either dropped or marked don't-use, depending on cacheex_drop_block_or_not_allowlisted.
+
+    - You can enter multiple node IDs, separated by commas.
+    - The whitelist is configurable via the web interface and in the config file.
+
+config:
+    oscam.conf => [cache]
+    cacheex_wl_nodes_list = nodeID[,nodeID]
+
+WEBINTERFACE OPTION:
+    "Whitelist source nodeid:"
+
+*******************
+*** cw_min_time ***
+*******************
+
+Sets the minimum time, in milliseconds, that must elapse between an ECM request and the first CW arrival for a given CAID. If a CW arrives too quickly, it is marked don't-use/not used.
+
+For cache hits, OSCam first checks the account's cw_min_time if configured; otherwise it uses the global [cache] cw_min_time. For reader/proxy answers, the check is only enabled when cw_min_time_for_proxy is set globally or on the account, and the reader-answer path only runs under the fallback/proxy timing conditions used in write_ecm_answer.
+
+config:
+    oscam.conf => [cache]
+    cw_min_time = caid:time[,n]
+    cw_min_time_for_proxy = 0|1 (default 0)
+    oscam.user => [account]
+    cw_min_time = caid:time[,n]
+    cw_min_time_for_proxy = 0|1 (default 0)
+
+Debug level 512 (CACHEEX):
+    - CW [CW_TYPE] - [CAID]:[PROVID]:[SRVID] in cache not used (peer: [PEER_LABEL] - srcid: [NODEID]): time elapsed from ECM-request => CW first-income: [MS_ELAPSED] < [MIN_TIME]ms
+    - CW [CW_TYPE] - [CAID]:[PROVID]:[SRVID] from reader [READER_LABEL] not used: time elapsed from ECM-request => CW : [MS_ELAPSED] < [MIN_TIME]ms
+
+WEBINTERFACE OPTION:
+    "CW min time from cache:"
+    "CW min time for proxys:"
+
+************************
+*** request_mode 2,3 ***
+************************
+
+ATTENTION!!! => DONT USE if you dont know what you are doing!!!
+
+The request_mode option in OSCam's DVBAPI configuration controls how DVBAPI starts and keeps ECM filters for candidate CAIDs/PIDs.
+
+    - Mode 0: Try possible CAIDs one by one.
+    - Mode 1: Try CAIDs simultaneously, but stop lower-status filters after a found response.
+    - Mode 2: Try CAIDs simultaneously and keep filters more persistently. DON'T USE unless you know why.
+    - Mode 3: Try CAIDs simultaneously and do not disable filters on NOK. DON'T USE unless you know why.
+
+config:
+    oscam.conf => [dvbapi]
+    request_mode = 0|1|2|3
+
+WEBINTERFACE OPTION:
+    "Request Mode:"
+    
+*************************
+*** oscam.cachematch ***
+*************************
+
+The oscam.cachematch feature enables cache lookup redirection by mapping one CAID:PROVID:SRVID request to another CAID:PROVID:SRVID cache key. When a client request has cache_match_enable enabled and the normal cache lookup does not find a CW, OSCam checks oscam.cachematch. If a matching rule exists and the target cache key has a usable CW, that cached CW can be used for the original request.
+
+This is particularly useful for:
+    - Services that share the same encryption keys but have different identifiers
+    - Regional variants of the same channel
+    - Backup provider strategies where multiple providers carry identical content
+    - Optimizing cache performance by consolidating similar services
+
+File Format (oscam.cachematch):
+    caid:provid:srvid=caid:provid:srvid
+
+    Where:
+    - caid: Conditional Access ID (4 hex digits)
+    - provid: Provider ID (6 hex digits)
+    - srvid: Service ID (4 hex digits)
+    - = : Maps source (left) to target (right)
+
+Examples:
+    # Redirect Sky Sports provider 1 to provider 2 cache
+    0963:000001:1234=0963:000002:1234
+
+    # Map regional service to main service cache
+    1702:123456:ABCD=1702:123456:1234
+
+    # Use backup provider's cache for primary
+    0500:AAAAAA:5678=0500:BBBBBB:5678
+
+Debug Output:
+    - oscam.cachematch: line [LINE]: [CAID]:[PROVID]:[SRVID]=[TO_CAID]:[TO_PROVID]:[TO_SRVID]
+    - oscam.cachematch: [CAID]:[PROVID]:[SRVID]=[TO_CAID]:[TO_PROVID]:[TO_SRVID]
+    - oscam.cachematch: [COUNT] entries read from oscam.cachematch
+    - [USER] cachematch(line: [LINE]) request([CAID]:[PROVID]:[SRVID]) cache([TO_CAID]:[TO_PROVID]:[TO_SRVID]) - [SERVICE_NAME]
+
+Configuration:
+    File: oscam.cachematch
+    Location: Same directory as oscam.conf
+    Format: Plain text file with one mapping per line
+    Comments: Lines starting with # or / are ignored
+    Enable per account: oscam.user => [account] => cache_match_enable = 0|1 (default 0)

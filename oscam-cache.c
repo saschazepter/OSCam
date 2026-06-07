@@ -428,7 +428,7 @@ static bool cwcycle_check_cache(struct s_client *cl, ECM_REQUEST *er, CW *cw
 	else
 	{
 #ifdef CS_CACHEEX_AIO
-		if(!er->localgenerated)
+		if(!er->localgenerated || cfg.dropbadcws)
 		{
 #endif
 			cs_log_dbg(D_CWC, "cyclecheck [BAD CW Cycle] from Int. Cache detected.. {client %s, caid %04X, srvid %04X} [check_cache] -> skip cache answer", (cl ? cl->account->usr : "-"), er->caid, er->srvid);

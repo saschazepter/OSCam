@@ -2736,7 +2736,7 @@ crcdefaultcheck: ;
 	if(!checkcwcycle(er->client, er, reader, cw, rc, cwc_ct, cwc_ncwc))
 	{
 #ifdef CS_CACHEEX_AIO
-		if(!er->localgenerated || (reader && reader->dropbadcws))
+		if(!er->localgenerated || cfg.dropbadcws || (reader && reader->dropbadcws))
 		{
 #endif
 			rc = E_NOTFOUND;
