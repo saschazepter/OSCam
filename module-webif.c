@@ -7043,8 +7043,6 @@ static char *send_oscam_status(struct templatevars * vars, struct uriparams * pa
 	int32_t cachex_push = first_client ? first_client->cwcacheexpush : 0;
 	int32_t cachex_got = first_client ? first_client->cwcacheexgot : 0;
 	int32_t cachex_hit = first_client ? first_client->cwcacheexhit : 0;
-	int32_t cachex_push_lg = first_client ? first_client->cwcacheexpushlg : 0;
-	int32_t cachex_got_lg = first_client ? first_client->cwcacheexgotlg : 0;
 
 	tpl_printf(vars, TPLADD, "TOTAL_CACHEXPUSH", PRINTF_LOCAL_D, cachex_push);
 	tpl_addVar(vars, TPLADD, "TOTAL_CACHEXPUSH_IMG", pushing);
@@ -7053,6 +7051,8 @@ static char *send_oscam_status(struct templatevars * vars, struct uriparams * pa
 	tpl_printf(vars, TPLADD, "TOTAL_CACHEXHIT", PRINTF_LOCAL_D, cachex_hit);
 	tpl_printf(vars, TPLADD, "TOTAL_CACHESIZE", PRINTF_LOCAL_D, cache_size());
 #ifdef CS_CACHEEX_AIO
+	int32_t cachex_push_lg = first_client ? first_client->cwcacheexpushlg : 0;
+	int32_t cachex_got_lg = first_client ? first_client->cwcacheexgotlg : 0;
 	tpl_printf(vars, TPLADD, "TOTAL_CACHESIZE_LG", PRINTF_LOCAL_D, cache_size_lg());
 	tpl_printf(vars, TPLADD, "TOTAL_CACHEXPUSHLG", PRINTF_LOCAL_D, cachex_push_lg);
 	tpl_printf(vars, TPLADD, "TOTAL_CACHEXGOTLG", PRINTF_LOCAL_D, cachex_got_lg);
@@ -9118,8 +9118,6 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 	int32_t cachex_push = first_client ? first_client->cwcacheexpush : 0;
 	int32_t cachex_got = first_client ? first_client->cwcacheexgot : 0;
 	int32_t cachex_hit = first_client ? first_client->cwcacheexhit : 0;
-	int32_t cachex_push_lg = first_client ? first_client->cwcacheexpushlg : 0;
-	int32_t cachex_got_lg = first_client ? first_client->cwcacheexgotlg : 0;
 
 	tpl_printf(vars, TPLADD, "TOTAL_CACHEXPUSH", PRINTF_LOCAL_D, cachex_push);
 	tpl_addVar(vars, TPLADD, "TOTAL_CACHEXPUSH_IMG", pushing);
@@ -9128,6 +9126,8 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 	tpl_printf(vars, TPLADD, "TOTAL_CACHEXHIT", PRINTF_LOCAL_D, cachex_hit);
 	tpl_printf(vars, TPLADD, "TOTAL_CACHESIZE", PRINTF_LOCAL_D, cache_size());
 #ifdef CS_CACHEEX_AIO
+	int32_t cachex_push_lg = first_client ? first_client->cwcacheexpushlg : 0;
+	int32_t cachex_got_lg = first_client ? first_client->cwcacheexgotlg : 0;
 	tpl_printf(vars, TPLADD, "TOTAL_CACHESIZE_LG", PRINTF_LOCAL_D, cache_size_lg());
 	tpl_printf(vars, TPLADD, "TOTAL_CACHEXPUSHLG", PRINTF_LOCAL_D, cachex_push_lg);
 	tpl_printf(vars, TPLADD, "TOTAL_CACHEXGOTLG", PRINTF_LOCAL_D, cachex_got_lg);

@@ -739,7 +739,11 @@ static void cacheex_cache_add(ECM_REQUEST *er, ECMHASH *result, CW *cw, bool add
 		, false
 #endif
 	);
-	if(!cw_first || cw_first->dont_use || er->cw_dont_use)
+	if(!cw_first
+#ifdef CS_CACHEEX_AIO
+		|| cw_first->dont_use || er->cw_dont_use
+#endif
+	)
 		return;
 
 	// compare er cw with mostly counted cached cw

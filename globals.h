@@ -910,7 +910,6 @@ typedef struct s_entitlement						// contains entitlement Info
 	time_t			end;							// enddate
 } S_ENTITLEMENT;
 
-#ifdef CS_CACHEEX_AIO
 typedef struct s_cacheex_nodelist_data				// cacheex nodeid blocklist (low entro)
 {
 	uint64_t					nodeid;
@@ -937,8 +936,6 @@ typedef struct s_cacheex_nodelist_caid
 	int32_t			cxnlnum;
 	CX_NL_DATA_CAID	*cxnldata;
 } CX_NL_CAID;
-
-#endif
 
 struct s_client;
 struct ecm_request_t;
@@ -1324,6 +1321,11 @@ struct s_client
 	int32_t			cwcacheexerrcw;					// same Hex, different CW
 	int16_t			cwcacheexping;					// peer ping in ms, only used by csp
 	int32_t			cwc_info;						// count of in/out comming cacheex ecms with CWCinfo
+	int32_t			cwcacheexerr_chksum;			// count CWs with chksum error
+	int32_t			cwcacheexerr_nullcw;			// count CWs with 00
+	int32_t			cwcacheexerr_oddeven;			// count CWs with missing oddeven
+	int32_t			cwcacheexerr_badhalf;			// count CWs with bad HALF/FULL format
+	int32_t			cwcacheexerr_fakecwfile;		// count CWs with matching fakecw from file
 #ifdef CS_CACHEEX_AIO
 	int32_t			cwcacheexgotlg;					// count got localgenerated-flagged CWs
 	int32_t			cwcacheexpushlg;				// count pushed localgenerated-flagged CWs
@@ -1332,11 +1334,6 @@ struct s_client
 	int32_t			cwfoundlg;						// count found ECMs per client lg
 	int32_t			cwcachelg;						// count ECMs from cache whith lg per client
 	int32_t			cwcacheexerr_lowentropy;		// count CWs with low entropy
-	int32_t			cwcacheexerr_chksum;			// count CWs with chksum error
-	int32_t			cwcacheexerr_nullcw;			// count CWs with 00
-	int32_t			cwcacheexerr_oddeven;			// count CWs with missing oddeven
-	int32_t			cwcacheexerr_badhalf;			// count CWs with bad HALF/FULL format
-	int32_t			cwcacheexerr_fakecwfile;		// count CWs with matching fakecw from file
 	uint8_t			cxnodeid_last[9];				// save previous nodeid
 	uint8_t			cxnodeid_changer_detected;		// save node-changer detection status
 	struct timeb	cxnodeid_last_change;			// save last nodeid change-time
@@ -2170,6 +2167,11 @@ struct s_auth
 	int32_t			cwcacheexerr;					// cw=00 or chksum wrong
 	int32_t			cwcacheexerrcw;					// Same Hex, different CW
 	int32_t			cwc_info;						// count of in/out comming cacheex ecms with CWCinfo
+	int32_t			cwcacheexerr_chksum;			// count CWs with chksum error
+	int32_t			cwcacheexerr_nullcw;			// count CWs with 00
+	int32_t			cwcacheexerr_oddeven;			// count CWs with missing oddeven
+	int32_t			cwcacheexerr_badhalf;			// count CWs with bad HALF/FULL format
+	int32_t			cwcacheexerr_fakecwfile;		// count CWs with matching fakecw from file
 #ifdef CS_CACHEEX_AIO
 	int32_t			cwcacheexgotlg;					// count got localgenerated-flagged CWs
 	int32_t			cwcacheexpushlg;				// count pushed localgenerated-flagged CWs
@@ -2179,11 +2181,6 @@ struct s_auth
 	uint8_t			cw_min_time_for_proxy;
 	uint8_t			cache_match_enable;				// enable cache-matcher for this client
 	int32_t			cwcacheexerr_lowentropy;		// count CWs with low entropy
-	int32_t			cwcacheexerr_chksum;			// count CWs with chksum error
-	int32_t			cwcacheexerr_nullcw;			// count CWs with 00
-	int32_t			cwcacheexerr_oddeven;			// count CWs with missing oddeven
-	int32_t			cwcacheexerr_badhalf;			// count CWs with bad HALF/FULL format
-	int32_t			cwcacheexerr_fakecwfile;		// count CWs with matching fakecw from file
 #endif
 #endif
 	struct s_auth	*next;
