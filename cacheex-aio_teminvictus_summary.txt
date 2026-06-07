@@ -76,3 +76,6 @@ Version History:
         - cleaned up oscam.fakecws loading
             -> Empty lines and comment lines are ignored instead of being counted as bad entries.
             -> The load summary now distinguishes skipped bad entries from CWs loaded with invalid checksum.
+        - fixed emmcache/emmstat file path handling
+            -> When emmlogdir is configured, oscam.emmcache and oscam.emmstat are saved/loaded from emmlogdir again.
+            -> When emmlogdir is not configured, the v13 temp-directory fallback is preserved.

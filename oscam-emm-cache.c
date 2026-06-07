@@ -28,6 +28,21 @@ bool emm_cache_configured(void)
 	return enable;
 }
 
+static char *get_emmcache_filename(char *dest, size_t destlen, const char *filename)
+{
+	if(!cfg.emmlogdir || !cfg.emmlogdir[0])
+	{
+		get_tmp_dir_filename(dest, destlen, filename);
+	}
+	else
+	{
+		const char *slash = "/";
+		if(cfg.emmlogdir[cs_strlen(cfg.emmlogdir) - 1] == '/') { slash = ""; }
+		snprintf(dest, destlen, "%s%s%s", cfg.emmlogdir, slash, filename);
+	}
+	return dest;
+}
+
 void emm_save_cache(void)
 {
 	if(boxtype_is("dbox2")) return; // don't save emmcache on these boxes, they lack resources and will crash!
@@ -40,14 +55,7 @@ void emm_save_cache(void)
 	char fname[256];
 	struct timeb ts, te;
 
-	if(!cfg.emmlogdir)
-	{
-		get_tmp_dir_filename(fname, sizeof(fname), "oscam.emmcache");
-	}
-	else
-	{
-		get_config_filename(fname, sizeof(fname), "oscam.emmcache");
-	}
+	get_emmcache_filename(fname, sizeof(fname), "oscam.emmcache");
 	FILE *file = fopen(fname, "w");
 
 	if(!file)
@@ -106,14 +114,7 @@ void load_emmstat_from_file(void)
 	char *line;
 	FILE *file;
 
-	if(!cfg.emmlogdir)
-	{
-		get_tmp_dir_filename(fname, sizeof(fname), "oscam.emmstat");
-	}
-	else
-	{
-		get_config_filename(fname, sizeof(fname), "oscam.emmstat");
-	}
+	get_emmcache_filename(fname, sizeof(fname), "oscam.emmstat");
 
 	file = fopen(fname, "r");
 	if(!file)
@@ -220,14 +221,7 @@ void save_emmstat_to_file(void)
 
 	char fname[256];
 
-	if(!cfg.emmlogdir)
-	{
-		get_tmp_dir_filename(fname, sizeof(fname), "oscam.emmstat");
-	}
-	else
-	{
-		get_config_filename(fname, sizeof(fname), "oscam.emmstat");
-	}
+	get_emmcache_filename(fname, sizeof(fname), "oscam.emmstat");
 	FILE *file = fopen(fname, "w");
 
 	if(!file)
@@ -303,14 +297,7 @@ void emm_load_cache(void)
 	FILE *file;
 	struct s_emmcache *c;
 
-	if(!cfg.emmlogdir)
-	{
-		get_tmp_dir_filename(fname, sizeof(fname), "oscam.emmcache");
-	}
-	else
-	{
-		get_config_filename(fname, sizeof(fname), "oscam.emmcache");
-	}
+	get_emmcache_filename(fname, sizeof(fname), "oscam.emmcache");
 
 	file = fopen(fname, "r");
 	if(!file)
