@@ -82,6 +82,8 @@ Version History:
             -> Shared CacheEX node-list/counter declarations and WebIF/cache checks now compile with CS_CACHEEX enabled without CS_CACHEEX_AIO.
         - hardened cw_cache_check against null CWs
             -> Null CWs now fail the CW-cache check instead of bypassing it defensively.
+        - clarified HALF/FULL CW check return semantics
+            -> chk_halfCW/chk_fullCW now return false for invalid input or wrong format, and true for correct or not-applicable checks.
         - fixed emmcache/emmstat file path handling
             -> When emmlogdir is configured, oscam.emmcache and oscam.emmstat are saved/loaded from emmlogdir again.
             -> When emmlogdir is not configured, the v13 temp-directory fallback is preserved.

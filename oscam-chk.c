@@ -1243,14 +1243,13 @@ int8_t is_halfCW_er(ECM_REQUEST *er)
  * Check for HALF CWs
  *
  * Return values:
- *  -1: Invalid input or not applicable
- *   0: Wrong CW format
- *   1: Correct CW format
+ *   0: Invalid input or wrong CW format
+ *   1: Correct CW format, or not applicable
  */
 int8_t chk_halfCW(ECM_REQUEST *er, const uint8_t *cw, size_t cw_len)
 {
-	if (!er || !cw || cw_len < CW_LEN) { return -1; }
-	if (!is_halfCW_er(er)) { return -1; }
+	if (!er || !cw || cw_len < CW_LEN) { return 0; }
+	if (!is_halfCW_er(er)) { return 1; }
 
 	uint8_t tmp[CW_LEN];
 	memcpy(tmp, cw, CW_LEN);
@@ -1259,7 +1258,7 @@ int8_t chk_halfCW(ECM_REQUEST *er, const uint8_t *cw, size_t cw_len)
 	if (oe != EVEN_FLAG && oe != ODD_FLAG)
 	{
 		cs_log_dbg(D_TRACE, "Invalid odd/even flag: 0x%02X", oe);
-		return -1;
+		return 0;
 	}
 
 	if (oe == EVEN_FLAG && tmp[15] == F0_MARKER) { tmp[15] = 0x00; }
@@ -1290,14 +1289,13 @@ int8_t is_fullCW_er(ECM_REQUEST *er)
  * Check for FULL CWs
  *
  * Return values:
- *  -1: Invalid input or not applicable
- *   0: Wrong CW format
- *   1: Correct CW format
+ *   0: Invalid input or wrong CW format
+ *   1: Correct CW format, or not applicable
  */
 int8_t chk_fullCW(ECM_REQUEST *er, const uint8_t *cw, size_t cw_len)
 {
-	if (!is_fullCW_er(er) || !cw) { return -1; }
-	if (cw_len < CW_LEN) { return -1; }
+	if (!er || !cw || cw_len < CW_LEN) { return 0; }
+	if (!is_fullCW_er(er)) { return 1; }
 
 	uint8_t tmp[CW_LEN];
 	memcpy(tmp, cw, CW_LEN);
