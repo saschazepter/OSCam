@@ -306,12 +306,12 @@ void cacheex_cleanup_blocklist(void)
 			{
 				gone = comp_timeb(&now, &cacheex_block_entry->time);
 
-				if (gone > (cfg.cacheex_block_nodes_time * 1000))
-				{
-					ll_remove(cfg.ll_cacheex_blocklist, cacheex_block_entry);
+					if (gone > (cfg.cacheex_block_nodes_time * 1000))
+					{
+						ll_iter_remove_data(&itr);
+					}
 				}
 			}
-		}
 	}
 }
 
