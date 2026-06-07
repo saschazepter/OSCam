@@ -857,7 +857,8 @@ bool cw_cache_check(ECM_REQUEST *er)
 {
 	if ( chk_is_null_CW(er->cw))
 	{
-		return true;
+		cs_log_dump_dbg(D_CW_CACHE, er->cw, 16, "[cw_cache] null CW skipped");
+		return false;
 	}
 
 	if(cw_cache_init_done)

@@ -80,6 +80,8 @@ Version History:
             -> The option only disables LG passthrough for push CW-checks; whitelisted prio CWs still bypass the push counter.
         - fixed non-AIO CacheEX build guards
             -> Shared CacheEX node-list/counter declarations and WebIF/cache checks now compile with CS_CACHEEX enabled without CS_CACHEEX_AIO.
+        - hardened cw_cache_check against null CWs
+            -> Null CWs now fail the CW-cache check instead of bypassing it defensively.
         - fixed emmcache/emmstat file path handling
             -> When emmlogdir is configured, oscam.emmcache and oscam.emmstat are saved/loaded from emmlogdir again.
             -> When emmlogdir is not configured, the v13 temp-directory fallback is preserved.
