@@ -1386,12 +1386,15 @@ uint8_t chk_is_fakecw_entropy(uint8_t *cw)
 	if(cfg.cacheex_block_fakecws_entropy_half > 0 || cfg.cacheex_block_fakecws_entropy_full > 0)
 	{
 		char cwstr[33];
-		double H = cw_entropy(cw, 0, 16);
+		const int8_t part1 = checkCWpart(cw, 0);
+		const int8_t part2 = checkCWpart(cw, 1);
 		cs_hexdump(0, cw, 16, cwstr, sizeof(cwstr));
 
 		// full
-		if(checkCWpart(cw, 0) && checkCWpart(cw, 1))
+		if(part1 && part2)
 		{
+			double H = cw_entropy(cw, 0, 16);
+
 			if(cfg.cacheex_block_fakecws_entropy_full > 0 && H < cfg.cacheex_block_fakecws_entropy_full)
 			{
 				cs_log("[low_entropy] FULL CW %s - entropy: %lf < %f\n\n", cwstr, H, cfg.cacheex_block_fakecws_entropy_full);
@@ -1418,11 +1421,14 @@ uint8_t chk_is_fakecw_entropy(uint8_t *cw)
 			}
 		}
 		// half
-		else
+		else if(part1 || part2)
 		{
+			uint8_t offset = part1 ? 0 : 8;
+			double H = cw_entropy(cw, offset, 8);
+
 			if(cfg.cacheex_block_fakecws_entropy_half > 0 && H < cfg.cacheex_block_fakecws_entropy_half)
 			{
-				cs_log("[low_entropy] HALF CW %s - entropy: %lf < %f\n\n", cwstr, H, cfg.cacheex_block_fakecws_entropy_half);
+				cs_log("[low_entropy] HALF CW %s - active half entropy: %lf < %f\n\n", cwstr, H, cfg.cacheex_block_fakecws_entropy_half);
 				return 1;
 			}
 		}
