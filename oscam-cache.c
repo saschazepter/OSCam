@@ -1310,12 +1310,13 @@ void add_cache(ECM_REQUEST *er)
 
 						add_hash_table_matcher(&ht_agn_cache, &result_agn->ht_agn_node, result_agn, &cacheex_srcid, sizeof(cacheex_srcid));
 					}
-					else
-					{
-						SAFE_RWLOCK_UNLOCK(&agn_cache_lock);
-						cs_log("ERROR: NO added HASH to agn-cache!!");
-						return;
-					}
+						else
+						{
+							SAFE_RWLOCK_UNLOCK(&agn_cache_lock);
+							SAFE_RWLOCK_UNLOCK(&cache_lock);
+							cs_log("ERROR: NO added HASH to agn-cache!!");
+							return;
+						}
 				}
 				else
 				{
@@ -1342,14 +1343,13 @@ void add_cache(ECM_REQUEST *er)
 
 					add_hash_table_matcher(&ht_agn_cache, &result_agn->ht_agn_node, result_agn, &cacheex_srcid, sizeof(cacheex_srcid));
 				}
-				else
-				{
-					SAFE_RWLOCK_UNLOCK(&agn_cache_lock);
-					SAFE_RWLOCK_UNLOCK(&cache_lock);
-					SAFE_RWLOCK_UNLOCK(&cache_lock);
-					cs_log("ERROR: NO added HASH to agn-cache!!");
-					return;
-				}
+					else
+					{
+						SAFE_RWLOCK_UNLOCK(&agn_cache_lock);
+						SAFE_RWLOCK_UNLOCK(&cache_lock);
+						cs_log("ERROR: NO added HASH to agn-cache!!");
+						return;
+					}
 			}
 			else
 			{

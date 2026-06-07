@@ -95,6 +95,8 @@ Version History:
             -> Valid provider IDs keep identical behavior; malformed provider IDs above 24 bits can no longer bleed into the CAID portion of the key.
         - hardened CacheEX cachematch CW selection
             -> cachematch still bypasses odd/even matching, but CWs already marked bad by CW cyclecheck are no longer selected.
+        - fixed AGN cache error-path locking
+            -> AGN allocation failure paths now unlock agn_cache_lock/cache_lock exactly once before returning.
         - hardened WebIF service-label aggregation
             -> Reader, loadbalancer whitelist, and user service selections now keep the previous field value if dynamic label allocation fails instead of saving a partial or empty list.
         - hardened float config parsing
