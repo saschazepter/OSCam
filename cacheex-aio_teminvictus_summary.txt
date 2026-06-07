@@ -86,6 +86,9 @@ Version History:
             -> chk_halfCW/chk_fullCW now return false for invalid input or wrong format, and true for correct or not-applicable checks.
         - clarified CacheEX whitelist state handling
             -> CAID/node whitelist and global node whitelist checks now use separate local variables without changing behavior.
+        - hardened CacheEX cachematch CPS key creation
+            -> CPS keys are now built through a shared helper using the explicit 16-bit CAID, 24-bit provider, 16-bit service layout.
+            -> Valid provider IDs keep identical behavior; malformed provider IDs above 24 bits can no longer bleed into the CAID portion of the key.
         - fixed emmcache/emmstat file path handling
             -> When emmlogdir is configured, oscam.emmcache and oscam.emmstat are saved/loaded from emmlogdir again.
             -> When emmlogdir is not configured, the v13 temp-directory fallback is preserved.

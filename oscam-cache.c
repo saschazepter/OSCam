@@ -385,6 +385,11 @@ static int compare_cps(const void *arg, const void *obj)
 	return memcmp(arg, &cps, 8);
 }
 
+static inline uint64_t make_cpsmerged(uint16_t caid, uint32_t prid, uint16_t srvid)
+{
+	return ((uint64_t)caid << 40) | (((uint64_t)prid & 0xFFFFFF) << 16) | srvid;
+}
+
 static int compare_agn(const void *arg, const void *obj)
 {
 	uint64_t agn = ((const AGN*)obj)->node_id;
@@ -489,11 +494,9 @@ struct ecm_request_t *check_cache(ECM_REQUEST *er, struct s_client *cl)
 				(!entry->provid || entry->provid == er->prid) &&
 				(!entry->srvid || entry->srvid == er->srvid))
 			{
-				cpsmerged = entry->to_caid;
-				cpsmerged <<= 24;
-				cpsmerged += ((!entry->to_provid)?er->prid:entry->to_provid);
-				cpsmerged <<= 16;
-				cpsmerged += ((!entry->to_srvid)?er->srvid:entry->to_srvid);
+				cpsmerged = make_cpsmerged(entry->to_caid,
+					((!entry->to_provid) ? er->prid : entry->to_provid),
+					((!entry->to_srvid) ? er->srvid : entry->to_srvid));
 
 				CPS *result_cps;
 				SAFE_RWLOCK_RDLOCK(&cps_cache_lock);
@@ -999,11 +1002,7 @@ void add_cache(ECM_REQUEST *er)
 		return;
 	}
 
-	uint64_t cpsmerged = er->caid;
-	cpsmerged <<= 24;
-	cpsmerged += er->prid;
-	cpsmerged <<= 16;
-	cpsmerged += er->srvid;
+	uint64_t cpsmerged = make_cpsmerged(er->caid, er->prid, er->srvid);
 #endif
 	ECMHASH *result = NULL;
 	CW *cw = NULL;
