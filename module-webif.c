@@ -954,10 +954,6 @@ static char *send_oscam_config_global(struct templatevars *vars, struct uriparam
 	tpl_addVar(vars, TPLADD, "CACHEEXSRCNAME", (cfg.cacheex_srcname_webif == 1) ? "checked" : "");
 #endif
 
-#ifdef CS_CACHEEX_AIO
-	tpl_addVar(vars, TPLADD, "CACHEEXSRCNAME", (cfg.cacheex_srcname_webif == 1) ? "checked" : "");
-#endif
-
 #ifdef LEDSUPPORT
 	if(cfg.enableled == 1)
 		{ tpl_addVar(vars, TPLADD, "ENABLELEDSELECTED1", "selected"); }
