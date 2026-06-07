@@ -1432,11 +1432,12 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 		if(!selectedForIgnChecksum)
 		{
 #ifdef CS_CACHEEX_AIO
+				/* goto target from enablecrccws default-check path above */
 crcdefaultcheck: ;
 #endif
-			uint8_t i, c;
-			for(i = 0; i < 16; i += 4)
-			{
+				uint8_t i, c;
+				for(i = 0; i < 16; i += 4)
+				{
 				c = ((er->cw[i] + er->cw[i + 1] + er->cw[i + 2]) & 0xff);
 
 				if(er->cw[i + 3] != c)
@@ -1476,11 +1477,12 @@ crcdefaultcheck: ;
 	// disablecrccws_only_for mode
 	else
 	{
-		if(cl->typ == 'p' && (chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) || chk_if_ignore_checksum(er, &cl->reader->disablecrccws_only_for)) && !chk_srvid_disablecrccws_only_for_exception(er))
-		{
-crcdefaultcheckreader: ;
-			if (check_nds_cwex(er))
+			if(cl->typ == 'p' && (chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) || chk_if_ignore_checksum(er, &cl->reader->disablecrccws_only_for)) && !chk_srvid_disablecrccws_only_for_exception(er))
 			{
+				/* goto target from enablecrccws reader path above */
+crcdefaultcheckreader: ;
+				if (check_nds_cwex(er))
+				{
 				cl->cwcacheexerr++;
 				cl->cwcacheexerr_chksum++;
 				if(cl->account)
@@ -1501,13 +1503,14 @@ crcdefaultcheckreader: ;
 			}
 		}
 
-		if (cl->typ == 'c' && (chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) || chk_if_ignore_checksum(er, &cl->account->disablecrccacheex_only_for)) && !chk_srvid_disablecrccws_only_for_exception(er))
-		{
+			if (cl->typ == 'c' && (chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) || chk_if_ignore_checksum(er, &cl->account->disablecrccacheex_only_for)) && !chk_srvid_disablecrccws_only_for_exception(er))
+			{
 #ifdef CS_CACHEEX_AIO
+				/* goto target from enablecrccws client path above */
 crcdefaultcheckclient: ;
 #endif
-			if (check_nds_cwex(er))
-			{
+				if (check_nds_cwex(er))
+				{
 				cl->cwcacheexerr++;
 				cl->cwcacheexerr_chksum++;
 				if(cl->account)
