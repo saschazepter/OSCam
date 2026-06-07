@@ -1094,7 +1094,7 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 	format_ecm(er, ecm_buf, ECM_FMT_LEN);
 	er->cacheex_hop = ll_count(er->csp_lastnodes);
 
-	uint8_t whitelisted = 0;
+	uint8_t caid_whitelisted = 0;
 	uint8_t remotenodeid[8];
 	uint64_t cxnode = 0;
 	uint8_t *peer_nodeid;
@@ -1122,7 +1122,7 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 
 			if (obj->caid == er->caid && cxnode == obj->nodeid)
 			{
-				whitelisted = 1;
+				caid_whitelisted = 1;
 
 				if (cfg.cacheex_wl_nodes_caid_prio)
 				{
@@ -1139,7 +1139,7 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 			hti = hti->next;
 		}
 
-		if (!whitelisted && cfg.cacheex_wl_nodes_caid)
+		if (!caid_whitelisted && cfg.cacheex_wl_nodes_caid)
 		{
 			CAIDTAB_DATA caid_list;
 			caid_list.caid = er->caid;
@@ -1160,7 +1160,7 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 		}
 	}
 
-	if (cfg.cacheex_bl_nodes_caid && !whitelisted)
+	if (cfg.cacheex_bl_nodes_caid && !caid_whitelisted)
 	{
 		uint8_t blocklisted = 0, autodetected = 0;
 		uint8_t blocked_nodeid[8] = { 0 };
@@ -1327,7 +1327,7 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 
 	if (cfg.cacheex_wl_nodes)
 	{
-		whitelisted = 0;
+		uint8_t global_whitelisted = 0;
 		CX_NL_DATA *cacheex_node_entry;
 		LL_LOCKITER *li = ll_li_create(cfg.ll_cacheex_whitelist, 0);
 
@@ -1335,13 +1335,13 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 		{
 			if (!memcmp(er->cacheex_srcid, &cacheex_node_entry->nodeid, 8))
 			{
-				whitelisted = 1;
+				global_whitelisted = 1;
 				break;
 			}
 		}
 		ll_li_destroy(li);
 
-		if (!whitelisted)
+		if (!global_whitelisted)
 		{
 			if (cfg.cacheex_drop_block_or_not_allowlisted)
 			{
