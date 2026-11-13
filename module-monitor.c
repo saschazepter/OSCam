@@ -2,9 +2,7 @@
 
 #include "globals.h"
 #ifdef MODULE_MONITOR
-#include "cscrypt/md5.h"
 #include "module-monitor.h"
-#include "oscam-aes.h"
 #include "oscam-array.h"
 #include "oscam-client.h"
 #include "oscam-config.h"
@@ -21,7 +19,7 @@ struct monitor_data
 {
 	bool            auth;
 	uint8_t         ucrc[4];
-	struct aes_keys aes_keys;
+	aes_keys        *aes_keys;
 	int32_t         seq;
 	int32_t         counter;
 	char            btxt[256];
@@ -73,7 +71,7 @@ static int8_t monitor_auth_client(char *usr, char *pwd)
 	return 0;
 }
 
-static struct s_auth *secmon_find_account(const uint8_t *ucrc, struct aes_keys *aes_keys)
+static struct s_auth *secmon_find_account(const uint8_t *ucrc, aes_keys **keys)
 {
 	uint32_t crc = b2i(4, ucrc);
 	struct s_auth *account;
@@ -84,7 +82,8 @@ static struct s_auth *secmon_find_account(const uint8_t *ucrc, struct aes_keys *
 		if(account->monlvl &&
 			crc == crc32(0L, MD5((uint8_t *)account->usr, cs_strlen(account->usr), md5tmp), MD5_DIGEST_LENGTH))
 		{
-			aes_set_key(aes_keys, (char *)MD5((uint8_t *)ESTR(account->pwd), cs_strlen(ESTR(account->pwd)), md5tmp));
+			if (!aes_set_key_alloc(keys, (char *)MD5((uint8_t *)ESTR(account->pwd), cs_strlen(ESTR(account->pwd)), md5tmp)))
+				return NULL;
 			return account;
 		}
 	}
@@ -115,7 +114,7 @@ int32_t monitor_send_idx(struct s_client *cl, char *txt)
 	memset(buf+10+buf[9], 0, l-10-buf[9]);
 	uint8_t tmp[10];
 	memcpy(buf + 5, i2b_buf(4, crc32(0L, buf + 10, l - 10), tmp), 4);
-	aes_encrypt_idx(&module_data->aes_keys, buf + 5, l - 5);
+	aes_encrypt_idx(module_data->aes_keys, buf + 5, l - 5);
 	return sendto(cl->udp_fd, buf, l, 0, (struct sockaddr *)&cl->udp_sa, cl->udp_sa_len);
 }
 
@@ -162,7 +161,7 @@ static int32_t monitor_recv(struct s_client *client, uint8_t *buf, int32_t UNUSE
 				return -1;
 			}
 		}
-		aes_decrypt(&module_data->aes_keys, buf + 5, 16);
+		aes_decrypt(module_data->aes_keys, buf + 5, 16);
 		bsize = boundary(4, buf[9] + 5) + 5;
 		if(n < bsize)
 		{
@@ -171,7 +170,7 @@ static int32_t monitor_recv(struct s_client *client, uint8_t *buf, int32_t UNUSE
 				{ cs_disconnect_client(client); }
 			return -1;
 		}
-		aes_decrypt(&module_data->aes_keys, buf + 21, n - 21);
+		aes_decrypt(module_data->aes_keys, buf + 21, n - 21);
 		uint8_t tmp[10];
 		if(memcmp(buf + 5, i2b_buf(4, crc32(0L, buf + 10, n - 10), tmp), 4))
 		{
