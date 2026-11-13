@@ -10620,7 +10620,6 @@ static void *http_server(void *UNUSED(d))
 				conn->ssl = oscam_ssl_new(ctx, s);
 				if(conn->ssl == NULL)
 				{
-					cs_log("WebIf: Error calling oscam_ssl_new().");
 					close(s);
 					NULLFREE(conn);
 					webif_worker_release();
