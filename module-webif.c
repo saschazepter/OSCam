@@ -5019,7 +5019,7 @@ static char *send_oscam_user_config(struct templatevars *vars, struct uriparams 
 		tpl_addVar(vars, TPLAPPEND, "NEWUSERFORM", tpl_getTpl(vars, "ADDNEWUSER"));
 	}
 #ifdef CS_CACHEEX_AIO
-	if(strcmp(getParam(params, "action"), "resetallcacheexstats") == 0)
+	if(strcmp(getParam(params, "action"), "resetallcacheexstats") == 0 && !webif_deny_readonly(vars))
 	{
 		cacheex_clear_all_stats();
 	}
@@ -8825,7 +8825,7 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 			cacheex_clear_all_stats();
 		}
 		#ifdef CS_CACHEEX_AIO
-		if(strcmp(getParam(params, "action"), "resetnodeidchanges") == 0)
+		if(strcmp(getParam(params, "action"), "resetnodeidchanges") == 0 && !webif_deny_readonly(vars))
 		{
 			cacheex_reset_nodeid_changes();
 		}

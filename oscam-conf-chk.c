@@ -554,8 +554,8 @@ void chk_ecm_hdr_whitelist(char *value, ECM_HDR_WHITELIST *ecm_hdr_whitelist
 {
 #ifdef CS_CACHEEX_AIO
 	if (!no_ecm_hdr_whitelist_clear)
-	ecm_hdr_whitelist_clear(ecm_hdr_whitelist);
 #endif
+		{ ecm_hdr_whitelist_clear(ecm_hdr_whitelist); }
 	char *ptr, *saveptr = NULL;
 	for(ptr = strtok_r(value, ";", &saveptr); ptr; ptr = strtok_r(NULL, ";", &saveptr))
 	{

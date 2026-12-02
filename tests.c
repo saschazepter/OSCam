@@ -47,12 +47,7 @@ struct test_type
 	const struct test_vec *test_vec; // Array of test vectors
 };
 
-#define DEFINE_TEST_ADAPTERS(NAME, TYPE, NUM_FIELD) \
-	static void chk_##NAME##_adapter(char *value, void *data) \
-	{ \
-		chk_##NAME(value, (TYPE *)data); \
-	} \
-	\
+#define DEFINE_TEST_ADAPTERS_BASE(NAME, TYPE, NUM_FIELD) \
 	static char *mk_t_##NAME##_adapter(void *data) \
 	{ \
 		return mk_t_##NAME((TYPE *)data); \
@@ -73,14 +68,30 @@ struct test_type
 		return ((TYPE *)data)->NUM_FIELD > 0; \
 	}
 
+#define DEFINE_TEST_ADAPTERS(NAME, TYPE, NUM_FIELD) \
+	static void chk_##NAME##_adapter(char *value, void *data) \
+	{ \
+		chk_##NAME(value, (TYPE *)data); \
+	} \
+	DEFINE_TEST_ADAPTERS_BASE(NAME, TYPE, NUM_FIELD)
+
 DEFINE_TEST_ADAPTERS(ecm_whitelist, ECM_WHITELIST, ewnum);
+#ifdef CS_CACHEEX_AIO
+static void chk_ecm_hdr_whitelist_adapter(char *value, void *data)
+{
+	chk_ecm_hdr_whitelist(value, (ECM_HDR_WHITELIST *)data, 0);
+}
+DEFINE_TEST_ADAPTERS_BASE(ecm_hdr_whitelist, ECM_HDR_WHITELIST, ehnum);
+#else
 DEFINE_TEST_ADAPTERS(ecm_hdr_whitelist, ECM_HDR_WHITELIST, ehnum);
+#endif
 DEFINE_TEST_ADAPTERS(tuntab, TUNTAB, ttnum);
 DEFINE_TEST_ADAPTERS(ftab, FTAB, nfilts);
 DEFINE_TEST_ADAPTERS(caidvaluetab, CAIDVALUETAB, cvnum);
 DEFINE_TEST_ADAPTERS(caidtab, CAIDTAB, ctnum);
 
 #undef DEFINE_TEST_ADAPTERS
+#undef DEFINE_TEST_ADAPTERS_BASE
 
 static int run_parser_test(struct test_type *t)
 {
