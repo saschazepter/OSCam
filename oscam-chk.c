@@ -1059,10 +1059,11 @@ int32_t matching_reader(ECM_REQUEST *er, struct s_reader *rdr)
 
 	// ECM Header Check
 #ifdef CS_CACHEEX_AIO
-	if (cfg.ecm_hdr_whitelist_global && cfg.ecm_hdr_whitelist.ehdata && er->ecmlen)
+	const ECM_HDR_WHITELIST *hdr_wl = cfg.ecm_hdr_whitelist_global ? &cfg.ecm_hdr_whitelist : &rdr->ecm_hdr_whitelist;
 #else
-	if(rdr->ecm_hdr_whitelist.ehdata && er->ecmlen)
+	const ECM_HDR_WHITELIST *hdr_wl = &rdr->ecm_hdr_whitelist;
 #endif
+	if(hdr_wl->ehdata && er->ecmlen)
 	{
 		int8_t byteok = 0;
 		int8_t entryok = 0;
@@ -1072,17 +1073,9 @@ int32_t matching_reader(ECM_REQUEST *er, struct s_reader *rdr)
 		int32_t i = 0;
 		int8_t skip = 0;
 		int32_t r;
-#ifdef CS_CACHEEX_AIO
-		for(r = 0; r < cfg.ecm_hdr_whitelist.ehnum; r++)
-#else
-		for(r = 0; r < rdr->ecm_hdr_whitelist.ehnum; r++)
-#endif
+		for(r = 0; r < hdr_wl->ehnum; r++)
 		{
-#ifdef CS_CACHEEX_AIO
-			ECM_HDR_WHITELIST_DATA *tmp = &cfg.ecm_hdr_whitelist.ehdata[r];
-#else
-			ECM_HDR_WHITELIST_DATA *tmp = &rdr->ecm_hdr_whitelist.ehdata[r];
-#endif
+			ECM_HDR_WHITELIST_DATA *tmp = &hdr_wl->ehdata[r];
 			skip = 0;
 			byteok = 0;
 			entryok = 0;

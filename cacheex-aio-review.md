@@ -139,7 +139,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - **Location:** `oscam-cache.c:363, 508-509`
   - **Root cause:** `(cpsHit || (cw->odd_even == get_odd_even(er) && !cw->dont_use))` short-circuits `!cw->dont_use` when `cpsHit == true`.
 
-- [ ] **23. Per-reader `ecm_hdr_whitelist` disabled in AIO builds**
+- [x] **23. Per-reader `ecm_hdr_whitelist` disabled in AIO builds**
   - **Location:** `oscam-chk.c:1061-1085` (`matching_reader`)
   - **Root cause:** Under `#ifdef CS_CACHEEX_AIO`, replaces `rdr->ecm_hdr_whitelist` instead of falling back to it when `cfg.ecm_hdr_whitelist_global == 0`.
 
