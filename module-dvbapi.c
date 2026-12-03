@@ -2228,7 +2228,7 @@ static void dvbapi_parse_cat(int32_t demux_id, const uint8_t *buffer, uint16_t l
 	// ... so ifdef here instead of limiting MAX_FILTER
 	demux[demux_id].max_emm_filter = 14;
 #else
-	if(cfg.dvbapi_requestmode == 1)
+	if(cfg.dvbapi_requestmode > 0)
 	{
 		uint16_t ecm_filter_needed = 0, n;
 		for(n = 0; n < demux[demux_id].ECMpidcount; n++)
@@ -7555,7 +7555,7 @@ void dvbapi_send_dcw(struct s_client *client, ECM_REQUEST *er)
 		if(er->rc < E_NOTFOUND && (cfg.dvbapi_requestmode > 0 ) && er->caid != 0) // FOUND
 		{
 			SAFE_MUTEX_LOCK(&demux[i].answerlock); // only process one ecm answer
-			if(demux[i].ECMpids[j].checked != 4)
+			if(demux[i].ECMpids[j].checked != 4 || (cfg.dvbapi_requestmode == 3 && demux[i].pidindex == -1))
 			{
 				int32_t t, o, ecmcounter = 0;
 				int32_t oldpidindex = demux[i].pidindex;
@@ -7605,7 +7605,7 @@ void dvbapi_send_dcw(struct s_client *client, ECM_REQUEST *er)
 				demux[i].ECMpids[j].tries = 0xFE; // reset timeout retry flag
 				demux[i].ECMpids[j].irdeto_cycle = 0xFE; // reset irdeto cycle
 
-				if(ecmcounter == 1) // if total found running ecmfilters is 1 -> we found the "best" pid
+				if(ecmcounter == 1 || cfg.dvbapi_requestmode >= 2) // if total found running ecmfilters is 1 (or mode 2/3 keeps filters open) -> mark pid settled
 				{
 					dvbapi_edit_channel_cache(i, j, 1);
 					demux[i].ECMpids[j].checked = 4; // mark best pid last ;)
@@ -7707,14 +7707,20 @@ void dvbapi_send_dcw(struct s_client *client, ECM_REQUEST *er)
 			demux[i].ECMpids[j].tries = 0xFE; // reset timeout retry flag
 			demux[i].ECMpids[j].irdeto_cycle = 0xFE; // reset irdetocycle
 			demux[i].ECMpids[j].table = 0;
-			demux[i].ECMpids[j].checked = 4; // flag ecmpid as checked
-			demux[i].ECMpids[j].status = -1; // flag ecmpid as unusable
 
-			int32_t found = 1; // setup for first run
-			int32_t filternum = -1;
-
-			if (cfg.dvbapi_requestmode != 3) // dont disable filters in request mode 3 => request all
+			if (cfg.dvbapi_requestmode == 3)
 			{
+				// keep filter running in request mode 3 so subsequent E_FOUND can resume descrambling
+				demux[i].ECMpids[j].checked = 1;
+			}
+			else
+			{
+				demux[i].ECMpids[j].checked = 4; // flag ecmpid as checked
+				demux[i].ECMpids[j].status = -1; // flag ecmpid as unusable
+
+				int32_t found = 1; // setup for first run
+				int32_t filternum = -1;
+
 				while(found > 0) // disable all ecm + emm filters for this notfound
 				{
 					found = 0;
