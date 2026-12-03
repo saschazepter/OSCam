@@ -1268,7 +1268,8 @@ void add_cache(ECM_REQUEST *er)
 				else if (sum_er > sum_cw)
 				{
 					cw_first->count |= 0x10000000;
-					er->cw_dont_use = 1;
+					__atomic_store_n(&er->cw_dont_use, 1, __ATOMIC_RELEASE);
+					__atomic_store_n(&cw->dont_use, 1, __ATOMIC_RELEASE);
 
 					if (cfg.cacheex_bl_nodes_caid_autodetect)
 					{

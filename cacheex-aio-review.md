@@ -123,7 +123,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
 
 ## Medium — Logic, Edge Cases, Portability & Shutdown Leaks
 
-- [ ] **19. Bad CW (`sum_er > sum_cw`) never marked `cw->dont_use = 1`**
+- [x] **19. Bad CW (`sum_er > sum_cw`) never marked `cw->dont_use = 1`**
   - **Location:** `oscam-cache.c:1094, 1235-1238`
   - **Root cause:** Line 1238 sets `er->cw_dont_use = 1` *after* `cw->dont_use = er->cw_dont_use` at line 1094, leaving the bad CW usable in cache.
 
