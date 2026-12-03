@@ -108,3 +108,43 @@ Version History:
         - fixed emmcache/emmstat file path handling
             -> When emmlogdir is configured, oscam.emmcache and oscam.emmstat are saved/loaded from emmlogdir again.
             -> When emmlogdir is not configured, the v13 temp-directory fallback is preserved.
+
+    >>> cacheex-aio_teminvictus_v14
+        - fixed memory safety, crashes, and buffer bounds
+            -> Fixed stack buffer overflow and underflow in the oscam.cachematch parser.
+            -> Fixed heap overflows and formatting bugs in CacheEX node-list serializers.
+            -> Fixed UAF and memory leaks when reloading or clearing CacheEX node lists, plus runtime leaks in check_cache, ht_cps_cache eviction, config save, and the WebIF CacheEX page.
+            -> Fixed NULL pointer dereferences and client UAF hazards in module-cacheex, send_oscam_user_config, and WebIF send_EMM; added bounds checking to saveemm() and eliminated unaligned UB in cacheex_node_id().
+            -> Zero-initialized stack structs passed to ll_contains_data() to avoid comparing uninitialized padding bytes.
+        - hardened CacheEX concurrency and locking
+            -> Synchronized concurrent access to ht_bl_cache, ht_wl_cache, and ht_agn_cache with dedicated rwlocks.
+            -> Acquired clientlist_lock in cacheex_reset_nodeid_changes().
+            -> Fixed locking hazards around cw->dont_use, cfg.ll_cacheex_blocklist, and ea->ecmanswer_lock.
+        - fixed CacheEX CW, blocklist, and protocol logic
+            -> Normalized VideoGuard EVEN HALF CW 0xF0 marker bytes before entropy evaluation and caching.
+            -> Prevented bitmask carry overflow when merging flags and counters in cw_count.
+            -> Marked worse CWs with cw->dont_use = 1 when sum_er > sum_cw in add_cache().
+            -> Fixed ht_agn_cache self-comparison, CAID key collision, and unbounded growth (capped via cacheex_bl_nodes_caid_limit / 10000).
+            -> Fixed dead branch and hash-collision false blocks in CacheEX CAID blocklist checks.
+            -> Ensured get_first_cw() skips dont_use CWs even when cpsHit is true.
+            -> Propagated er->localgenerated from cached reader answers only when ea->rc == E_FOUND.
+            -> Fixed CacheEX maxhop truncation/sign-extension and Camd35/CCcam AIO feature-16 parity.
+        - fixed configuration, whitelist, and file-path handling
+            -> Fixed oscam.whitelist h: lines falling through into global_whitelist and cleared stale h: entries on reload.
+            -> Restored fallback to per-reader ecm_hdr_whitelist when ecm_hdr_whitelist_global is disabled.
+            -> Fixed User Edit wiping per-user maxhop settings, duplicate cw_min_time options, missing [cache] save checks, and cacheex_bl_nodes_caid_limit load order.
+            -> Fixed waittime_block_time and cacheex_srcname_webif config table type mismatches.
+            -> Hardened strToFloatVal validation, fixed whitelist map logging, init_cache, per-peer cacheex stats, shutdown cleanup, and CS_VERSION/CPack versioning.
+            -> Restored the config directory as the default path for oscam.emmcache and oscam.emmstat when emmlogdir is unset.
+        - fixed WebIF and JSON API issues
+            -> Fixed invalid trailing comma, unresolved placeholders, and duplicate blocklist_size in oscamapi.json.
+            -> Fixed WebIF live polling usercol26 collision, missing usercol29, and totals.rel_cwoklg key.
+            -> Fixed WebIF CacheEX stats bugs, HTML/table mismatches, non-AIO UI leaks, sortUL(), httpreadonly guards, and template typos.
+        - fixed DVBAPI and platform portability
+            -> Fixed DVBAPI request_mode 2 & 3 EMM filter reservation, mode 3 recovery on subsequent E_FOUND, and redundant PID scans.
+            -> Restored macOS/BSD header/serial guards and VideoGuard2 ins42 support.
+        - improved performance, build cleanliness, tests, and documentation
+            -> Eliminated hot-path format_ecm, cacheex_list_hop_nodeids, and cs_hexdump overhead when debug logging is disabled.
+            -> Fixed compiler warnings, AIO #ifdef guards, dead code, and test build issues.
+            -> Added unit tests for strToFloatVal, CacheEX nodelist serializers, oscam.cachematch parsing, and half-CW/entropy checks.
+            -> Updated cacheex-aio_teminvictus_howto.txt to v1.4 to correct syntax/log-level mistakes and document new options.
