@@ -271,7 +271,12 @@ uint32_t blocklist_size(void)
 		sum += ll_count(cfg.ll_cacheex_blocklist);
 	}
 
-	sum += tommy_hashlin_count(&ht_bl_cache);
+	if (cache_init_done)
+	{
+		SAFE_RWLOCK_RDLOCK(&bl_cache_lock);
+		sum += tommy_hashlin_count(&ht_bl_cache);
+		SAFE_RWLOCK_UNLOCK(&bl_cache_lock);
+	}
 
 	return sum;
 }
@@ -1141,7 +1146,8 @@ void add_cache(ECM_REQUEST *er)
 		}
 
 		uint64_t cxnode = cacheex_node_id(er->cacheex_srcid);
-		tommy_node* hti = tommy_hashlin_bucket(&ht_wl_cache, tommy_hash_u32(0, &cxnode, sizeof(cxnode)));
+		SAFE_RWLOCK_RDLOCK(&wl_cache_lock);
+		tommy_node *hti = tommy_hashlin_bucket(&ht_wl_cache, tommy_hash_u32(0, &cxnode, sizeof(cxnode)));
 		while (hti)
 		{
 			CX_HT_NL *obj = hti->data;
@@ -1154,6 +1160,7 @@ void add_cache(ECM_REQUEST *er)
 			}
 			hti = hti->next;
 		}
+		SAFE_RWLOCK_UNLOCK(&wl_cache_lock);
 
 		if (cw_first && !whitelisted)
 		{
@@ -1190,6 +1197,7 @@ void add_cache(ECM_REQUEST *er)
 					{
 						// search
 						cxnode = cacheex_node_id(cw_first->cacheex_srcid);
+						SAFE_RWLOCK_WRLOCK(&bl_cache_lock);
 						hti = tommy_hashlin_bucket(&ht_bl_cache, tommy_hash_u32(0, &cxnode, sizeof(cxnode)));
 						while (hti)
 						{
@@ -1223,6 +1231,7 @@ void add_cache(ECM_REQUEST *er)
 								tommy_hashlin_insert(&ht_bl_cache, &bl->ht_node, bl, tommy_hash_u32(0, &bl->nodeid, sizeof(bl->nodeid)));
 							}
 						}
+						SAFE_RWLOCK_UNLOCK(&bl_cache_lock);
 					}
 
 					debug_ecm(D_CACHEEX | D_CSP, "Different CW - possible bad nodeid: %" PRIu64 "X - sum_er: %i sum_cw: %i %s", cacheex_node_id(cw_first->cacheex_srcid), sum_er, sum_cw, buf);
@@ -1241,6 +1250,7 @@ void add_cache(ECM_REQUEST *er)
 					{
 						// search
 						cxnode = cacheex_node_id(er->cacheex_srcid);
+						SAFE_RWLOCK_WRLOCK(&bl_cache_lock);
 						hti = tommy_hashlin_bucket(&ht_bl_cache, tommy_hash_u32(0, &cxnode, sizeof(cxnode)));
 						while (hti)
 						{
@@ -1274,6 +1284,7 @@ void add_cache(ECM_REQUEST *er)
 								tommy_hashlin_insert(&ht_bl_cache, &bl->ht_node, bl, tommy_hash_u32(0, &bl->nodeid, sizeof(bl->nodeid)));
 							}
 						}
+						SAFE_RWLOCK_UNLOCK(&bl_cache_lock);
 					}
 
 					debug_ecm(D_CACHEEX | D_CSP, "Different CW - possible bad nodeid: %" PRIu64 "X - sum_er: %i sum_cw: %i %s", cacheex_node_id(er->cacheex_srcid), sum_er, sum_cw, buf);

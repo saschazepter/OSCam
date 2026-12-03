@@ -22,7 +22,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
     - `bl_list_append` and `auto_good_nodes_list_append` recompute `maxlen = 97 * tommy_hashlin_count(...)` inside the callback instead of passing the allocated size in a context struct; concurrent table growth or shrinkage causes heap overflow (`maxlen > alloc` or `maxlen - strlen(arg)` underflow). Also uses `void *` arithmetic (`arg + strlen(arg)`) and `O(N^2)` `strlen(arg)`.
   - **Fix direction:** Pass `{ char *buf; size_t pos; size_t cap; }` context structs, clamp `snprintf()` return values (`>= 0` and `< remaining`), fix the `caid == 0` branch, and make callbacks `static`.
 
-- [ ] **3. Unlocked concurrent access to `ht_bl_cache`, `ht_wl_cache`, and `ht_agn_cache`**
+- [x] **3. Unlocked concurrent access to `ht_bl_cache`, `ht_wl_cache`, and `ht_agn_cache`**
   - **Location:** `oscam-cache.c:274, 1144-1276`, `module-cacheex.c:1118-1299`, `oscam-config-global.c:372-503`, `oscam-conf-mk.c:1336-1466`
   - **Root cause:** `bl_cache_lock` and `wl_cache_lock` are initialized and declared `extern`, but never acquired anywhere. Concurrent `tommy_hashlin_insert()` (bucket splitting/reallocation), bucket scans, `obj->count++`, `tommy_hashlin_count()`, and full `tommy_hashlin_foreach(..., free)` + `done` + `init` on config reload cause data races, corrupted hashlin state, and UAF. `agn_cache_lock` is also missing in `mk_t_cacheex_auto_good_nodes_list()`.
   - **Fix direction:** Acquire read locks for lookups/iteration (or write locks when mutating `obj->count` / inserting / rebuilding), and establish a consistent lock ordering with `cache_lock`.

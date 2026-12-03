@@ -1408,17 +1408,31 @@ static void bl_list_append(void *arg, void *data)
 char *mk_t_cacheex_bl_list(void)
 {
 	// Max entry length is caid(4) + :(1) + uint64(20) + X(1) + :(1) + uint64(20) + <li><span style='color:red;'></span></li>(41) = 88
+	SAFE_RWLOCK_RDLOCK(&bl_cache_lock);
+	SAFE_RWLOCK_RDLOCK(&wl_cache_lock);
+
 	size_t count = tommy_hashlin_count(&ht_bl_cache);
 	if (!count)
-		{ return ""; }
+	{
+		SAFE_RWLOCK_UNLOCK(&wl_cache_lock);
+		SAFE_RWLOCK_UNLOCK(&bl_cache_lock);
+		return "";
+	}
 
 	size_t maxlen = count * 97 + 1;
 	char *ret;
 	if (!cs_malloc(&ret, maxlen))
-		{ return ""; }
+	{
+		SAFE_RWLOCK_UNLOCK(&wl_cache_lock);
+		SAFE_RWLOCK_UNLOCK(&bl_cache_lock);
+		return "";
+	}
 
 	struct cx_strbuf sb = { .buf = ret, .pos = 0, .cap = maxlen };
 	tommy_hashlin_foreach_arg(&ht_bl_cache, bl_list_append, &sb);
+
+	SAFE_RWLOCK_UNLOCK(&wl_cache_lock);
+	SAFE_RWLOCK_UNLOCK(&bl_cache_lock);
 
 	if (sb.pos == 0)
 	{
@@ -1482,17 +1496,35 @@ static void auto_good_nodes_list_append(void *arg, void *data)
 char *mk_t_cacheex_auto_good_nodes_list(void)
 {
 	// Max entry length is caid(4) + :(1) + uint64(20) + X(1) + :(1) + uint64(20) + <li><span style='color:red;'><B></B></span></li>(49) = 96
+	SAFE_RWLOCK_RDLOCK(&agn_cache_lock);
+	SAFE_RWLOCK_RDLOCK(&bl_cache_lock);
+	SAFE_RWLOCK_RDLOCK(&wl_cache_lock);
+
 	size_t count = tommy_hashlin_count(&ht_agn_cache);
 	if (!count)
-		{ return ""; }
+	{
+		SAFE_RWLOCK_UNLOCK(&wl_cache_lock);
+		SAFE_RWLOCK_UNLOCK(&bl_cache_lock);
+		SAFE_RWLOCK_UNLOCK(&agn_cache_lock);
+		return "";
+	}
 
 	size_t maxlen = count * 97 + 1;
 	char *ret;
 	if (!cs_malloc(&ret, maxlen))
-		{ return ""; }
+	{
+		SAFE_RWLOCK_UNLOCK(&wl_cache_lock);
+		SAFE_RWLOCK_UNLOCK(&bl_cache_lock);
+		SAFE_RWLOCK_UNLOCK(&agn_cache_lock);
+		return "";
+	}
 
 	struct cx_strbuf sb = { .buf = ret, .pos = 0, .cap = maxlen };
 	tommy_hashlin_foreach_arg(&ht_agn_cache, auto_good_nodes_list_append, &sb);
+
+	SAFE_RWLOCK_UNLOCK(&wl_cache_lock);
+	SAFE_RWLOCK_UNLOCK(&bl_cache_lock);
+	SAFE_RWLOCK_UNLOCK(&agn_cache_lock);
 
 	if (sb.pos == 0)
 	{

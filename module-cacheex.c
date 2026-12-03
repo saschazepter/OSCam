@@ -1115,7 +1115,9 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 	{
 		// src-id check
 		cxnode = cacheex_node_id(er->cacheex_srcid);
-		tommy_node* hti = tommy_hashlin_bucket(&ht_wl_cache, tommy_hash_u32(0, &cxnode, sizeof(cxnode)));
+		uint64_t wl_nodeid = 0;
+		SAFE_RWLOCK_RDLOCK(&wl_cache_lock);
+		tommy_node *hti = tommy_hashlin_bucket(&ht_wl_cache, tommy_hash_u32(0, &cxnode, sizeof(cxnode)));
 		while (hti)
 		{
 			CX_HT_NL *obj = hti->data;
@@ -1123,20 +1125,24 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 			if (obj->caid == er->caid && cxnode == obj->nodeid)
 			{
 				caid_whitelisted = 1;
-
-				if (cfg.cacheex_wl_nodes_caid_prio)
-				{
-					debug_ecm(D_CACHEEX, "push received caid %04X from _whitelisted_ (+prio) er->cacheex_srcid: %" PRIu64 "X  cacheex_node_entry->nodeid: %" PRIu64 "X - %s", er->caid, cxnode, obj->nodeid, ecm_buf);
-					er->cw_count |= 0x10000000;
-				}
-				else
-				{
-					debug_ecm(D_CACHEEX, "push received caid %04X from _whitelisted_ er->cacheex_srcid: %" PRIu64 "X  cacheex_node_entry->nodeid: %" PRIu64 "X - %s", er->caid, cxnode, obj->nodeid, ecm_buf);
-				}
-
+				wl_nodeid = obj->nodeid;
 				break;
 			}
 			hti = hti->next;
+		}
+		SAFE_RWLOCK_UNLOCK(&wl_cache_lock);
+
+		if (caid_whitelisted)
+		{
+			if (cfg.cacheex_wl_nodes_caid_prio)
+			{
+				debug_ecm(D_CACHEEX, "push received caid %04X from _whitelisted_ (+prio) er->cacheex_srcid: %" PRIu64 "X  cacheex_node_entry->nodeid: %" PRIu64 "X - %s", er->caid, cxnode, wl_nodeid, ecm_buf);
+				er->cw_count |= 0x10000000;
+			}
+			else
+			{
+				debug_ecm(D_CACHEEX, "push received caid %04X from _whitelisted_ er->cacheex_srcid: %" PRIu64 "X  cacheex_node_entry->nodeid: %" PRIu64 "X - %s", er->caid, cxnode, wl_nodeid, ecm_buf);
+			}
 		}
 
 		if (!caid_whitelisted && cfg.cacheex_wl_nodes_caid)
@@ -1168,7 +1174,9 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 		// ht bl
 		// src-id check
 		cxnode = cacheex_node_id(er->cacheex_srcid);
-		tommy_node* hti = tommy_hashlin_bucket(&ht_bl_cache, tommy_hash_u32(0, &cxnode, sizeof(cxnode)));
+		uint64_t bl_nodeid = 0, bl_count = 0;
+		SAFE_RWLOCK_WRLOCK(&bl_cache_lock);
+		tommy_node *hti = tommy_hashlin_bucket(&ht_bl_cache, tommy_hash_u32(0, &cxnode, sizeof(cxnode)));
 		while (hti)
 		{
 			CX_HT_NL *obj = hti->data;
@@ -1183,28 +1191,34 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 				}
 				else
 				{
-					cs_log_dbg(D_CACHEEX, "!autodetected-flag - srcid == nodeid - blocked nodeid: %" PRIu64 "X - bl->count: %" PRIu64 "", cacheex_node_id(&obj->nodeid), obj->count);
-					debug_ecm(D_CACHEEX, "hop: %i %s", er->cacheex_hop, ecm_buf);
-
-					if (config_enabled(WITH_DEBUG) && D_CACHEEX & cs_dblevel)
-					{
-						LL_LOCKITER *lihops = ll_li_create(er->csp_lastnodes, 0);
-						uint8_t *nodeid;
-						uint8_t hops = 0;
-						while((nodeid = ll_li_next(lihops)))
-						{
-							cs_log_dbg(D_CACHEEX, "hoplist => hop%02u: %" PRIu64 "X", ++hops, cacheex_node_id(nodeid));
-						}
-						ll_li_destroy(lihops);
-					}
-
 					blocklisted = 1;
+					bl_nodeid = obj->nodeid;
+					bl_count = obj->count;
 					memcpy(blocked_nodeid, &obj->nodeid, 8);
 					obj->count++;
 					break;
 				}
 			}
 			hti = hti->next;
+		}
+		SAFE_RWLOCK_UNLOCK(&bl_cache_lock);
+
+		if (blocklisted)
+		{
+			cs_log_dbg(D_CACHEEX, "!autodetected-flag - srcid == nodeid - blocked nodeid: %" PRIu64 "X - bl->count: %" PRIu64 "", bl_nodeid, bl_count);
+			debug_ecm(D_CACHEEX, "hop: %i %s", er->cacheex_hop, ecm_buf);
+
+			if (config_enabled(WITH_DEBUG) && D_CACHEEX & cs_dblevel)
+			{
+				LL_LOCKITER *lihops = ll_li_create(er->csp_lastnodes, 0);
+				uint8_t *nodeid;
+				uint8_t hops = 0;
+				while((nodeid = ll_li_next(lihops)))
+				{
+					cs_log_dbg(D_CACHEEX, "hoplist => hop%02u: %" PRIu64 "X", ++hops, cacheex_node_id(nodeid));
+				}
+				ll_li_destroy(lihops);
+			}
 		}
 
 		if (!blocklisted)
@@ -1220,7 +1234,8 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 				while((nodeid = ll_li_next(linodes)) && !node_in_lastnodes)
 				{
 					cxnode = cacheex_node_id(nodeid);
-					tommy_node* ht = tommy_hashlin_bucket(&ht_bl_cache, tommy_hash_u32(0, &cxnode, sizeof(cxnode)));
+					SAFE_RWLOCK_WRLOCK(&bl_cache_lock);
+					tommy_node *ht = tommy_hashlin_bucket(&ht_bl_cache, tommy_hash_u32(0, &cxnode, sizeof(cxnode)));
 					while (ht)
 					{
 						CX_HT_NL *obj = ht->data;
@@ -1229,14 +1244,19 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 						{
 							node_in_lastnodes = 1;
 							blocklisted = 1;
+							bl_nodeid = obj->nodeid;
 
 							memcpy(blocked_nodeid, &obj->nodeid, 8);
 							obj->count++;
-
-							cs_log_dbg(D_CACHEEX, "cacheex_bl_nodes_caid_anywhere -> er->csp_lastnodes HIT! nodeid: %" PRIu64 "X obj->nodeid: %" PRIu64 "X", cxnode, cacheex_node_id(&obj->nodeid));
 							break;
 						}
 						ht = ht->next;
+					}
+					SAFE_RWLOCK_UNLOCK(&bl_cache_lock);
+
+					if (node_in_lastnodes)
+					{
+						cs_log_dbg(D_CACHEEX, "cacheex_bl_nodes_caid_anywhere -> er->csp_lastnodes HIT! nodeid: %" PRIu64 "X obj->nodeid: %" PRIu64 "X", cxnode, bl_nodeid);
 					}
 				}
 				ll_li_destroy(linodes);
@@ -1265,37 +1285,44 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 				if (sum_dbl)
 				{
 					cxnode = cacheex_node_id(&blocked_nodeid);
-					tommy_node* ht = tommy_hashlin_bucket(&ht_bl_cache, tommy_hash_u32(0, &cxnode, sizeof(cxnode)));
+					SAFE_RWLOCK_WRLOCK(&bl_cache_lock);
+					tommy_node *ht = tommy_hashlin_bucket(&ht_bl_cache, tommy_hash_u32(0, &cxnode, sizeof(cxnode)));
 					while (ht)
 					{
 						CX_HT_NL *obj = ht->data;
 
 						if (obj->caid == er->caid)
 						{
-							if (autodetected)
-								cs_log_dbg(D_CACHEEX, "autodetected-flag && dbl@byte - blocked nodeid: %" PRIu64 "X - count: %" PRIu64 "", cacheex_node_id(&obj->nodeid), obj->count);
-							else
-								cs_log_dbg(D_CACHEEX, "nodeid in list && dbl@byte - blocked nodeid: %" PRIu64 "X - count: %" PRIu64 "", cacheex_node_id(&obj->nodeid), obj->count);
-
-							debug_ecm(D_CACHEEX, "hop: %i %s", er->cacheex_hop, ecm_buf);
-
-							if (config_enabled(WITH_DEBUG) && D_CACHEEX & cs_dblevel)
-							{
-								LL_LOCKITER *lihops = ll_li_create(er->csp_lastnodes, 0);
-								hops = 0;
-								while((nodeid = ll_li_next(lihops)))
-								{
-									cs_log_dbg(D_CACHEEX, "hoplist => hop%02u: %" PRIu64 "X", ++hops, cacheex_node_id(nodeid));
-								}
-								ll_li_destroy(lihops);
-							}
-
 							blocklisted = 1;
+							bl_nodeid = obj->nodeid;
+							bl_count = obj->count;
 							memcpy(blocked_nodeid, &obj->nodeid, 8);
 							obj->count++;
 							break;
 						}
 						ht = ht->next;
+					}
+					SAFE_RWLOCK_UNLOCK(&bl_cache_lock);
+
+					if (blocklisted)
+					{
+						if (autodetected)
+							cs_log_dbg(D_CACHEEX, "autodetected-flag && dbl@byte - blocked nodeid: %" PRIu64 "X - count: %" PRIu64 "", bl_nodeid, bl_count);
+						else
+							cs_log_dbg(D_CACHEEX, "nodeid in list && dbl@byte - blocked nodeid: %" PRIu64 "X - count: %" PRIu64 "", bl_nodeid, bl_count);
+
+						debug_ecm(D_CACHEEX, "hop: %i %s", er->cacheex_hop, ecm_buf);
+
+						if (config_enabled(WITH_DEBUG) && D_CACHEEX & cs_dblevel)
+						{
+							LL_LOCKITER *lihops = ll_li_create(er->csp_lastnodes, 0);
+							hops = 0;
+							while((nodeid = ll_li_next(lihops)))
+							{
+								cs_log_dbg(D_CACHEEX, "hoplist => hop%02u: %" PRIu64 "X", ++hops, cacheex_node_id(nodeid));
+							}
+							ll_li_destroy(lihops);
+						}
 					}
 				}
 			}

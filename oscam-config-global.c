@@ -380,21 +380,12 @@ void cacheex_wl_nodes_caid_list_fn(const char *token, char *value, void *setting
 			chk_cacheex_nodelist_caid(value, whitelist);
 
 			// ht wl
+			SAFE_RWLOCK_WRLOCK(&wl_cache_lock);
 			tommy_hashlin_foreach(&ht_wl_cache, free);
 			tommy_hashlin_done(&ht_wl_cache);
 			tommy_hashlin_init(&ht_wl_cache);
 
-			if (!cfg.ll_cacheex_wl_nodes_caid)
-			{
-				cfg.ll_cacheex_wl_nodes_caid = ll_create("ll_cacheex_wl_nodes_caid");
-			}
-			else
-			{
-				ll_clear_data(cfg.ll_cacheex_wl_nodes_caid);
-			}
-
-			int32_t j = 0;
-			for (j = 0; j < whitelist->cxnlnum; j++)
+			for (int32_t j = 0; j < whitelist->cxnlnum; j++)
 			{
 				CX_NL_DATA_CAID *wl_data = &whitelist->cxnldata[j];
 				CX_HT_NL *wl;
@@ -406,29 +397,44 @@ void cacheex_wl_nodes_caid_list_fn(const char *token, char *value, void *setting
 					wl->autodetected = 0;
 					wl->count = 0;
 					tommy_hashlin_insert(&ht_wl_cache, &wl->ht_node, wl, tommy_hash_u32(0, &wl->nodeid, sizeof(wl->nodeid)));
+				}
+			}
+			SAFE_RWLOCK_UNLOCK(&wl_cache_lock);
 
-					CAIDTAB_DATA *caid_list;
+			if (!cfg.ll_cacheex_wl_nodes_caid)
+			{
+				cfg.ll_cacheex_wl_nodes_caid = ll_create("ll_cacheex_wl_nodes_caid");
+			}
+			else
+			{
+				ll_clear_data(cfg.ll_cacheex_wl_nodes_caid);
+			}
 
-					if (!cs_malloc(&caid_list, sizeof(CAIDTAB_DATA)))
+			for (int32_t j = 0; j < whitelist->cxnlnum; j++)
+			{
+				CX_NL_DATA_CAID *wl_data = &whitelist->cxnldata[j];
+				CAIDTAB_DATA *caid_list;
+
+				if (!cs_malloc(&caid_list, sizeof(CAIDTAB_DATA)))
+				{
+					return;
+				}
+				caid_list->caid = wl_data->caid;
+
+				if (!ll_contains_data(cfg.ll_cacheex_wl_nodes_caid, caid_list, sizeof(CAIDTAB_DATA)))
+				{
+					CAIDTAB_DATA *caid_list_data;
+
+					if (!cs_malloc(&caid_list_data, sizeof(CAIDTAB_DATA)))
 					{
+						NULLFREE(caid_list);
 						return;
 					}
-					caid_list->caid = wl_data->caid;
-
-					if (!ll_contains_data(cfg.ll_cacheex_wl_nodes_caid, caid_list, sizeof(CAIDTAB_DATA)))
-					{
-						CAIDTAB_DATA *caid_list_data;
-
-						if (!cs_malloc(&caid_list_data, sizeof(CAIDTAB_DATA)))
-						{
-							return;
-						}
-						caid_list_data->caid = wl_data->caid;
-						ll_append(cfg.ll_cacheex_wl_nodes_caid, caid_list_data);
-					}
-
-					NULLFREE(caid_list);
+					caid_list_data->caid = wl_data->caid;
+					ll_append(cfg.ll_cacheex_wl_nodes_caid, caid_list_data);
 				}
+
+				NULLFREE(caid_list);
 			}
 		}
 		else
@@ -459,6 +465,7 @@ void cacheex_bl_nodes_caid_list_fn(const char *token, char *value, void *setting
 			chk_cacheex_nodelist_caid(value, blocklist);
 
 			// ht bl
+			SAFE_RWLOCK_WRLOCK(&bl_cache_lock);
 			tommy_hashlin_foreach(&ht_bl_cache, free);
 			tommy_hashlin_done(&ht_bl_cache);
 			tommy_hashlin_init(&ht_bl_cache);
@@ -484,6 +491,7 @@ void cacheex_bl_nodes_caid_list_fn(const char *token, char *value, void *setting
 					tommy_hashlin_insert(&ht_bl_cache, &bl->ht_node, bl, tommy_hash_u32(0, &bl->nodeid, sizeof(bl->nodeid)));
 				}
 			}
+			SAFE_RWLOCK_UNLOCK(&bl_cache_lock);
 		}
 		else
 		{
