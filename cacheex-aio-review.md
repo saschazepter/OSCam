@@ -53,7 +53,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - **Root cause:** Walks `first_client->next` and locks `cl->thread_lock` without holding `cs_readlock(__func__, &clientlist_lock)`.
   - **Fix direction:** Wrap traversal in `cs_readlock` / `cs_readunlock` on `clientlist_lock`.
 
-- [ ] **8. NULL dereferences, UAF hazard, and unaligned access UB**
+- [x] **8. NULL dereferences, UAF hazard, and unaligned access UB**
   - `oscam-cache.c:1423` (`add_cache`): `cacheex_node_id(ll_has_elements(er->csp_lastnodes))` crashes under `D_CACHEEX` if `csp_lastnodes` is NULL/empty.
   - `oscam-ecm.c:2516, 2538` (`write_ecm_answer`): `cs_hexdump(0, cw, 16, ...)` called without `cw != NULL` check.
   - `module-cacheex.c:1496, 1501` (branch-introduced with `cfg.dropbadcws`) and `1480, 1506` (also missing NULL guard on `master`): unchecked `cl->reader` / `cl->account` dereferences.

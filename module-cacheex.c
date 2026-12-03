@@ -1504,7 +1504,7 @@ crcdefaultcheck: ;
 	// disablecrccws_only_for mode
 	else
 	{
-			if(cl->typ == 'p' && (chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) || chk_if_ignore_checksum(er, &cl->reader->disablecrccws_only_for)) && !chk_srvid_disablecrccws_only_for_exception(er))
+			if(cl->typ == 'p' && (chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) || (cl->reader && chk_if_ignore_checksum(er, &cl->reader->disablecrccws_only_for))) && !chk_srvid_disablecrccws_only_for_exception(er))
 			{
 				/* goto target from enablecrccws reader path above */
 crcdefaultcheckreader: ;
@@ -1520,17 +1520,17 @@ crcdefaultcheckreader: ;
 
 				if (check_client(cl) && ((cl->reader && cl->reader->dropbadcws) || cfg.dropbadcws))
 				{
-					debug_ecm(D_CACHEEX, "Probably got pushed bad CW from cacheex reader: %s, caid %04X, srvid %04X - dropping CW, lg: %i, hop: %i, src-nodeid %" PRIu64 "X %s", cl->reader->label, er->caid, er->srvid, er->localgenerated, ll_count(er->csp_lastnodes), er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid): 0, buf);
+					debug_ecm(D_CACHEEX, "Probably got pushed bad CW from cacheex reader: %s, caid %04X, srvid %04X - dropping CW, lg: %i, hop: %i, src-nodeid %" PRIu64 "X %s", cl->reader ? cl->reader->label : "-", er->caid, er->srvid, er->localgenerated, ll_count(er->csp_lastnodes), er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid): 0, buf);
 					return 0;
 				}
 				else
 				{
-					debug_ecm(D_CACHEEX, "Probably got pushed bad CW from cacheex reader: %s, caid %04X, srvid %04X, lg: %i, hop: %i, src-nodeid %" PRIu64 "X %s", cl->reader->label, er->caid, er->srvid, er->localgenerated, ll_count(er->csp_lastnodes), er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid): 0, buf);
+					debug_ecm(D_CACHEEX, "Probably got pushed bad CW from cacheex reader: %s, caid %04X, srvid %04X, lg: %i, hop: %i, src-nodeid %" PRIu64 "X %s", cl->reader ? cl->reader->label : "-", er->caid, er->srvid, er->localgenerated, ll_count(er->csp_lastnodes), er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid): 0, buf);
 				}
 			}
 		}
 
-			if (cl->typ == 'c' && (chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) || chk_if_ignore_checksum(er, &cl->account->disablecrccacheex_only_for)) && !chk_srvid_disablecrccws_only_for_exception(er))
+			if (cl->typ == 'c' && (chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) || (cl->account && chk_if_ignore_checksum(er, &cl->account->disablecrccacheex_only_for))) && !chk_srvid_disablecrccws_only_for_exception(er))
 			{
 #ifdef CS_CACHEEX_AIO
 				/* goto target from enablecrccws client path above */

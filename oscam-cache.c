@@ -579,7 +579,7 @@ struct ecm_request_t *check_cache(ECM_REQUEST *er, struct s_client *cl)
 					char cwstr[33];
 					cs_hexdump(0, cw->cw, 16, cwstr, sizeof(cwstr));
 
-					cs_log("CW %s - %04X:%06X:%04X in cache not used (peer: %s - srcid:  %" PRIu64 "X): time elapsed from ECM-request => CW first-income: %" PRId64 "ms < %hums", cwstr, er->caid, er->prid, er->srvid, username(cw->cacheex_src), cacheex_node_id(cw->cacheex_srcid), ecm_cw_time, cw_min_time);
+					cs_log("CW %s - %04X:%06X:%04X in cache not used (peer: %s - srcid:  %" PRIu64 "X): time elapsed from ECM-request => CW first-income: %" PRId64 "ms < %hums", cwstr, er->caid, er->prid, er->srvid, is_valid_client(cw->cacheex_src) ? username(cw->cacheex_src) : "unknown", cacheex_node_id(cw->cacheex_srcid), ecm_cw_time, cw_min_time);
 					cw->dont_use = 1;
 					er->cw_dont_use = 1;
 				}
@@ -1431,7 +1431,8 @@ void add_cache(ECM_REQUEST *er)
 	}
 	else
 	{
-		cs_log_dbg(D_CACHEEX, "got CW with same src-id: %" PRIu64 "X - hop1-id: %" PRIu64 "X - cw-count not increased\n", cacheex_node_id(er->cacheex_srcid), cacheex_node_id(ll_has_elements(er->csp_lastnodes)));
+		uint8_t *first_node = ll_has_elements(er->csp_lastnodes);
+		cs_log_dbg(D_CACHEEX, "got CW with same src-id: %" PRIu64 "X - hop1-id: %" PRIu64 "X - cw-count not increased\n", cacheex_node_id(er->cacheex_srcid), first_node ? cacheex_node_id(first_node) : 0);
 		SAFE_RWLOCK_UNLOCK(&cache_lock);
 		return;
 	}

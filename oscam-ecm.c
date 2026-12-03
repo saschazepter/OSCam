@@ -2513,7 +2513,7 @@ int32_t write_ecm_answer(struct s_reader *reader, ECM_REQUEST *er, int8_t rc, ui
 
 #ifdef CS_CACHEEX_AIO
 	// check CW time from reader if not a fallback-request
-	if (rc < E_NOTFOUND && er->stage < 4 && er->reader_avail > 1 && er->fallback_reader_count > 0)
+	if (rc < E_NOTFOUND && cw && er->stage < 4 && er->reader_avail > 1 && er->fallback_reader_count > 0)
 	{
 		uint16_t cw_min_time = 0;
 		struct s_client	*clcw = er->client;

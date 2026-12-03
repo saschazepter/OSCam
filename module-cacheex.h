@@ -3,8 +3,12 @@
 
 static inline uint64_t cacheex_node_id(const void *var)
 {
-	const uint64_t *x = var;
-	return *x;
+	uint64_t val = 0;
+	if (var)
+	{
+		memcpy(&val, var, sizeof(val));
+	}
+	return val;
 }
 
 uint32_t get_cacheex_wait_time(ECM_REQUEST *er, struct s_client *cl);
