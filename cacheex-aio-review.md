@@ -64,7 +64,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
 
 ## High — Functional Bugs, Regressions & Memory Leaks
 
-- [ ] **9. Accidental regressions vs `master` (macOS/BSD build & VideoGuard2 `ins42`)**
+- [x] **9. Accidental regressions vs `master` (macOS/BSD build & VideoGuard2 `ins42`)**
   - **macOS/BSD `<sys/sysmacros.h>`:** `globals.h:40` dropped `#if !defined(__APPLE__) && !defined(__FreeBSD__) && !defined(__OpenBSD__)`.
   - **macOS serial overclocking:** `csctapi/io_serial.c:43-45, 137-214` dropped `#include <IOKIT/serial/ioss.h>` (while line 195 uses `IOSSIOSPEED`) and broke the `#if defined(__APPLE__)` branch order.
   - **VideoGuard2 `ins42`:** Dropped from `globals.h`, `oscam-config-reader.c` (leaving stray `"ins42"` in `hw_only_settings[]` at line 1424), `reader-videoguard2.c`, `module-webif.c`, and `webif/readerconfig/readerconfig_hwreader_videoguard.html`.
