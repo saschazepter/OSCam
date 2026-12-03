@@ -36,7 +36,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
     - Clearing CAID lists (`""` at lines 436, 490) does not clear `ht_wl_cache`, `cfg.ll_cacheex_wl_nodes_caid`, or `ht_bl_cache`. Line 422-425 also leaks `caid_list` on `caid_list_data` OOM.
   - **Fix direction:** Store uniformly heap-allocated `CX_NL_DATA` entries (or synchronize access with a dedicated lock), clear/replace lists and hash tables atomically under locks, and handle `""` clear paths consistently.
 
-- [ ] **5. NULL pointer dereference in `send_oscam_user_config()`**
+- [x] **5. NULL pointer dereference in `send_oscam_user_config()`**
   - **Location:** `module-webif.c:5282`
   - **Root cause:** `if (!account->aureader_list->count)` dereferences `account->aureader_list` when it is `NULL` (any account without `au` configured).
   - **Fix direction:** Use `if (!ll_count(account->aureader_list))`.

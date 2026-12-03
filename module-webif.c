@@ -5279,7 +5279,7 @@ static char *send_oscam_user_config(struct templatevars *vars, struct uriparams 
 		tpl_addVar(vars, TPLADD, "EXPIREVIEW", expdate_set ? "" : "exp");
 		tpl_addVar(vars, TPLADD, "GRPVIEW", grp_set ? "" : "grp");
 
-		if (!account->aureader_list->count)
+		if (!ll_count(account->aureader_list))
 		{
 			tpl_addVar(vars, TPLADD, "CLIENTCAUHTTP", "OFF");
 		}
