@@ -187,7 +187,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - `module-webif.c:176-205`: guard `newcap > SIZE_MAX / 2` before `newcap *= 2` in `append_service_label_dyn()`.
   - WebIF polish: orphan `<label for=...>` in `readerconfig_cacheexaiobit.html:44` & `user_edit_cacheexaiobit.html:63`; typo `"whitelisted notes"` in `cache_cacheexaiocsp.html:59-60`; duplicate DOM IDs in `status.html:52-57`.
 
-- [ ] **31. Hot-path overhead when debug logging is off**
+- [x] **31. Hot-path overhead when debug logging is off**
   - `module-cacheex.c:1093-1094`: `format_ecm()` called unconditionally on every CacheEX push (and duplicated inside `debug_ecm`).
   - `oscam-cache.c:721, 730`: `cacheex_list_hop_nodeids(er)` called in the `else` branch when `D_CACHEEX` is **off**.
   - `oscam-chk.c:1391`: `cs_hexdump()` called unconditionally in `chk_is_fakecw_entropy()`.

@@ -1093,8 +1093,6 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 	}
 
 #ifdef CS_CACHEEX_AIO
-	char ecm_buf[ECM_FMT_LEN] = { 0 };
-	format_ecm(er, ecm_buf, ECM_FMT_LEN);
 	er->cacheex_hop = ll_count(er->csp_lastnodes);
 
 	uint8_t caid_whitelisted = 0;
@@ -1139,12 +1137,12 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 		{
 			if (cfg.cacheex_wl_nodes_caid_prio)
 			{
-				debug_ecm(D_CACHEEX, "push received caid %04X from _whitelisted_ (+prio) er->cacheex_srcid: %" PRIu64 "X  cacheex_node_entry->nodeid: %" PRIu64 "X - %s", er->caid, cxnode, wl_nodeid, ecm_buf);
+				debug_ecm(D_CACHEEX, "push received caid %04X from _whitelisted_ (+prio) er->cacheex_srcid: %" PRIu64 "X  cacheex_node_entry->nodeid: %" PRIu64 "X - %s", er->caid, cxnode, wl_nodeid, buf);
 				er->cw_count |= 0x10000000;
 			}
 			else
 			{
-				debug_ecm(D_CACHEEX, "push received caid %04X from _whitelisted_ er->cacheex_srcid: %" PRIu64 "X  cacheex_node_entry->nodeid: %" PRIu64 "X - %s", er->caid, cxnode, wl_nodeid, ecm_buf);
+				debug_ecm(D_CACHEEX, "push received caid %04X from _whitelisted_ er->cacheex_srcid: %" PRIu64 "X  cacheex_node_entry->nodeid: %" PRIu64 "X - %s", er->caid, cxnode, wl_nodeid, buf);
 			}
 		}
 
@@ -1158,12 +1156,12 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 			{
 				if (cfg.cacheex_drop_block_or_not_allowlisted)
 				{
-					debug_ecm(D_CACHEEX, "push received caid %04X from not whitelisted src-id: %" PRIu64 "X -> dropped %s", er->caid, cacheex_node_id(er->cacheex_srcid), ecm_buf);
+					debug_ecm(D_CACHEEX, "push received caid %04X from not whitelisted src-id: %" PRIu64 "X -> dropped %s", er->caid, cacheex_node_id(er->cacheex_srcid), buf);
 					return 0;
 				}
 				else
 				{
-					debug_ecm(D_CACHEEX, "push received caid %04X from not whitelisted src-id: %" PRIu64 "X -> share the fakes %s", er->caid, cacheex_node_id(er->cacheex_srcid), ecm_buf);
+					debug_ecm(D_CACHEEX, "push received caid %04X from not whitelisted src-id: %" PRIu64 "X -> share the fakes %s", er->caid, cacheex_node_id(er->cacheex_srcid), buf);
 					cacheex_set_cw_dont_use(er);
 				}
 			}
@@ -1210,7 +1208,7 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 		if (blocklisted)
 		{
 			cs_log_dbg(D_CACHEEX, "!autodetected-flag - srcid == nodeid - blocked nodeid: %" PRIu64 "X - bl->count: %" PRIu64 "", bl_nodeid, bl_count);
-			debug_ecm(D_CACHEEX, "hop: %i %s", er->cacheex_hop, ecm_buf);
+			debug_ecm(D_CACHEEX, "hop: %i %s", er->cacheex_hop, buf);
 
 			if (config_enabled(WITH_DEBUG) && D_CACHEEX & cs_dblevel)
 			{
@@ -1317,7 +1315,7 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 						else
 							cs_log_dbg(D_CACHEEX, "nodeid in list && dbl@byte - blocked nodeid: %" PRIu64 "X - count: %" PRIu64 "", bl_nodeid, bl_count);
 
-						debug_ecm(D_CACHEEX, "hop: %i %s", er->cacheex_hop, ecm_buf);
+						debug_ecm(D_CACHEEX, "hop: %i %s", er->cacheex_hop, buf);
 
 						if (config_enabled(WITH_DEBUG) && D_CACHEEX & cs_dblevel)
 						{
@@ -1340,18 +1338,18 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 			{
 				er->stage = 3;
 					cacheex_set_cw_dont_use(er);
-				debug_ecm(D_CACHEEX, "push received caid %04X from blocklisted node: %" PRIu64 "X -> CW blacklisted - %s", er->caid, cxnode, ecm_buf);
+				debug_ecm(D_CACHEEX, "push received caid %04X from blocklisted node: %" PRIu64 "X -> CW blacklisted - %s", er->caid, cxnode, buf);
 			}
 			else
 			{
 				if (cfg.cacheex_drop_block_or_not_allowlisted)
 				{
-					debug_ecm(D_CACHEEX, "push received caid %04X from blocklisted node: %" PRIu64 "X -> dropped - %s", er->caid, cxnode, ecm_buf);
+					debug_ecm(D_CACHEEX, "push received caid %04X from blocklisted node: %" PRIu64 "X -> dropped - %s", er->caid, cxnode, buf);
 					return 0;
 				}
 				else
 				{
-					debug_ecm(D_CACHEEX, "push received caid %04X from blocklisted node: %" PRIu64 "X -> share the fakes - %s", er->caid, cxnode, ecm_buf);
+					debug_ecm(D_CACHEEX, "push received caid %04X from blocklisted node: %" PRIu64 "X -> share the fakes - %s", er->caid, cxnode, buf);
 					cacheex_set_cw_dont_use(er);
 				}
 			}
