@@ -27,7 +27,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - **Root cause:** `bl_cache_lock` and `wl_cache_lock` are initialized and declared `extern`, but never acquired anywhere. Concurrent `tommy_hashlin_insert()` (bucket splitting/reallocation), bucket scans, `obj->count++`, `tommy_hashlin_count()`, and full `tommy_hashlin_foreach(..., free)` + `done` + `init` on config reload cause data races, corrupted hashlin state, and UAF. `agn_cache_lock` is also missing in `mk_t_cacheex_auto_good_nodes_list()`.
   - **Fix direction:** Acquire read locks for lookups/iteration (or write locks when mutating `obj->count` / inserting / rebuilding), and establish a consistent lock ordering with `cache_lock`.
 
-- [ ] **4. Use-after-free & dynamic-entry leak on node list reload/clear**
+- [x] **4. Use-after-free & dynamic-entry leak on node list reload/clear**
   - **Location:** `oscam-config-global.c:329-361` (`cacheex_block_nodes_list_fn`), `oscam-config-global.c:372-503` (`cacheex_wl/bl_nodes_caid_list_fn`), `oscam-config-global.c:505-537` (`cacheex_wl_nodes_list_fn`)
   - **Root cause:**
     - `cfg.ll_cacheex_blocklist` and `cfg.ll_cacheex_whitelist` store interior pointers (`&cxnldata[j]`). Clearing with `""` frees `cxnldata` without clearing the linked list -> dangling pointers.
