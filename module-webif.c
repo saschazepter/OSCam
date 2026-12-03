@@ -8379,7 +8379,7 @@ static char *send_oscam_failban(struct templatevars * vars, struct uriparams * p
 
 static bool send_EMM(struct s_reader * rdr, uint16_t caid, const struct s_cardsystem *csystem, const uint8_t *emmhex, uint32_t len)
 {
-	if(NULL != rdr && NULL != emmhex && 0 != len)
+	if(NULL != rdr && NULL != emmhex && 0 != len && len <= MAX_EMM_SIZE)
 	{
 		EMM_PACKET *emm_pack = NULL;
 
@@ -8405,9 +8405,13 @@ static bool send_EMM(struct s_reader * rdr, uint16_t caid, const struct s_cardsy
 			}
 
 			cs_log_dbg(D_EMM, "emm is being sent to reader %s.", rdr->label);
-			add_job(rdr->client, ACTION_READER_EMM, emm_pack, sizeof(EMM_PACKET));
-			saveemm(rdr, emm_pack, "written");
-			return true;
+			EMM_PACKET emm_copy = *emm_pack;
+			if(add_job(rdr->client, ACTION_READER_EMM, emm_pack, sizeof(EMM_PACKET)))
+			{
+				saveemm(rdr, &emm_copy, "written");
+				return true;
+			}
+			return false;
 		}
 	}
 

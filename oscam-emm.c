@@ -325,7 +325,12 @@ void saveemm(struct s_reader *aureader, EMM_PACKET *ep, const char *proceded)
 	{
 		time(&rawtime);
 		localtime_r(&rawtime, &timeinfo); // to access LOCAL date/time info
-		int32_t emm_length = SCT_LEN(ep->emm);
+		int32_t max_len = (ep->emmlen > 0 && ep->emmlen <= (int32_t)sizeof(ep->emm)) ? ep->emmlen : (int32_t)sizeof(ep->emm);
+		int32_t emm_length = (max_len >= 3) ? SCT_LEN(ep->emm) : max_len;
+		if(emm_length <= 0 || emm_length > max_len)
+		{
+			emm_length = max_len;
+		}
 		strftime(buf, sizeof(buf), "%Y/%m/%d %H:%M:%S", &timeinfo);
 
 		switch(ep->type)

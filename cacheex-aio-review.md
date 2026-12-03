@@ -41,7 +41,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - **Root cause:** `if (!account->aureader_list->count)` dereferences `account->aureader_list` when it is `NULL` (any account without `au` configured).
   - **Fix direction:** Use `if (!ll_count(account->aureader_list))`.
 
-- [ ] **6. Use-after-free & heap buffer over-read in WebIF `send_EMM()` -> `saveemm()`**
+- [x] **6. Use-after-free & heap buffer over-read in WebIF `send_EMM()` -> `saveemm()`**
   - **Location:** `module-webif.c:8408-8409`, `oscam-emm.c:309-366`, `oscam-emm.h:9`
   - **Root cause:**
     - `add_job(rdr->client, ACTION_READER_EMM, emm_pack, sizeof(EMM_PACKET))` transfers ownership of `emm_pack` and frees it on error or in the worker thread; calling `saveemm(rdr, emm_pack, "written")` afterward is a UAF.
