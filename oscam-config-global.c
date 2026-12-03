@@ -372,9 +372,8 @@ void cacheex_block_nodes_list_fn(const char *token, char *value, void *setting, 
 	{
 		value = mk_t_cacheex_nodes_list(blocklist);
 		fprintf_conf(f, token, "%s\n", value);
-		return;
+		free_mk_t(value);
 	}
-	free_mk_t(value);
 }
 
 void cacheex_wl_nodes_caid_list_fn(const char *token, char *value, void *setting, FILE *f)
@@ -461,9 +460,8 @@ void cacheex_wl_nodes_caid_list_fn(const char *token, char *value, void *setting
 	{
 		value = mk_t_cacheex_nodes_caid_list(whitelist);
 		fprintf_conf(f, token, "%s\n", value);
-		return;
+		free_mk_t(value);
 	}
-	free_mk_t(value);
 }
 
 void cacheex_bl_nodes_caid_list_fn(const char *token, char *value, void *setting, FILE *f)
@@ -523,9 +521,8 @@ void cacheex_bl_nodes_caid_list_fn(const char *token, char *value, void *setting
 	{
 		value = mk_t_cacheex_nodes_caid_list(blocklist);
 		fprintf_conf(f, token, "%s\n", value);
-		return;
+		free_mk_t(value);
 	}
-	free_mk_t(value);
 }
 
 void cacheex_wl_nodes_list_fn(const char *token, char *value, void *setting, FILE *f)
@@ -574,9 +571,8 @@ void cacheex_wl_nodes_list_fn(const char *token, char *value, void *setting, FIL
 	{
 		value = mk_t_cacheex_nodes_list(whitelist);
 		fprintf_conf(f, token, "%s\n", value);
-		return;
+		free_mk_t(value);
 	}
-	free_mk_t(value);
 }
 #endif
 #endif

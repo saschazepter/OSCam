@@ -93,7 +93,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - **Missing `[cache]` save checks:** `oscam-config-global.c:933-955` (`cache_should_save_fn`) omits most new `[cache]` options (`cacheex_block_nodes*`, `cacheex_wl_nodes*`, `cacheex_bl_nodes_caid*`, `cacheex_drop_block_or_not_allowlisted`, `cacheex_global_maxhop`, `cacheex_maxhop*`, `cacheex_nodeid_*`, `cacheex_cwcheck_disable_lg_prio`).
   - **Option order bug:** `oscam-config-global.c:1003` (`cacheex_bl_nodes_caid_list`) precedes `1006` (`cacheex_bl_nodes_caid_limit`), so custom limits are ignored during startup parse.
 
-- [ ] **14. Active runtime memory leaks**
+- [x] **14. Active runtime memory leaks**
   - **`cw_dont_use` ECM leak & caller bypass:** `oscam-cache.c:572-588, 641-661`, `oscam-ecm.c:3507-3532`, `module-cacheex.c:466-546, 2067-2086`, `module-csp.c:233-254`, `oscam-reader.c:154`. `check_cache()` allocates/returns `ecm` with `cw_dont_use = 1`; callers guarding `if (ecm && !ecm->cw_dont_use)` leak `ecm`, while `oscam-reader.c:154` doesn't check `cw_dont_use` at all. Either `goto out_err;` in `check_cache()` or free `ecm` in every caller.
   - **`ht_cps_cache` non-eviction & leak:** `oscam-cache.c:1017-1023` never assigns `result->cpsmerged = cpsmerged`, so `cleanup_cache()` (`oscam-cache.c:1606`) always searches key `0` and never evicts `CPS` entries; line 1611 also omits `NULLFREE(result_cps)`.
   - **Config save leaks:** `oscam-config-global.c:363-370, 442-449, 496-503, 539-546` execute `return;` before `free_mk_t(value);`.

@@ -586,9 +586,10 @@ struct ecm_request_t *check_cache(ECM_REQUEST *er, struct s_client *cl)
 			}
 		}
 
-		if (cw->dont_use && !er->cw_dont_use)
+		if (cw->dont_use || er->cw_dont_use)
 		{
 			er->cw_dont_use = 1;
+			goto out_err;
 		}
 #endif
  #ifdef CS_CACHEEX
@@ -1022,6 +1023,9 @@ void add_cache(ECM_REQUEST *er)
 		if(cs_malloc(&result, sizeof(ECMHASH)))
 		{
 			result->csp_hash = er->csp_hash;
+#ifdef CS_CACHEEX_AIO
+			result->cpsmerged = cpsmerged;
+#endif
 			init_hash_table(&result->ht_cw, &result->ll_cw);
 			cs_ftime(&result->first_recv_time);
 			add_hash_table(&ht_cache, &result->ht_node, &ll_cache, &result->ll_node, result, &result->csp_hash, sizeof(uint32_t));
@@ -1614,15 +1618,6 @@ void cleanup_cache(bool force)
 					{
 						lg_cache_size--;
 					}
-
-					result_cps = find_hash_table_matcher(&ht_cps_cache, &ecmhash->cpsmerged, sizeof(ecmhash->cpsmerged), &compare_cps, &ecmhash->cpsmerged);
-					if (result_cps != NULL)
-					{
-						if (result_cps->csp_hash == ecmhash->csp_hash)
-						{
-							remove_elem_hash_table(&ht_cps_cache, &result_cps->ht_cps_node);
-						}
-					}
 #endif
 					remove_elem_list(&ecmhash->ll_cw, &cw->ll_node);
 					remove_elem_hash_table(&ecmhash->ht_cw, &cw->ht_node);
@@ -1631,6 +1626,14 @@ void cleanup_cache(bool force)
 				j = j_next;
 			}
 
+#ifdef CS_CACHEEX_AIO
+			result_cps = find_hash_table_matcher(&ht_cps_cache, &ecmhash->cpsmerged, sizeof(ecmhash->cpsmerged), &compare_cps, &ecmhash->cpsmerged);
+			if (result_cps != NULL && result_cps->csp_hash == ecmhash->csp_hash)
+			{
+				remove_elem_hash_table(&ht_cps_cache, &result_cps->ht_cps_node);
+				NULLFREE(result_cps);
+			}
+#endif
 			deinitialize_hash_table(&ecmhash->ht_cw);
 			remove_elem_list(&ll_cache, &ecmhash->ll_node);
 			remove_elem_hash_table(&ht_cache, &ecmhash->ht_node);

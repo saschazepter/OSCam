@@ -9176,8 +9176,12 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 	tpl_printf(vars, TPLADD, "REL_CACHEXPUSHLG", "%.2f", cachex_push ? (cachex_push_lg * 100.00 / cachex_push) : 0.0);
 	tpl_printf(vars, TPLADD, "REL_CACHEXGOTLG", "%.2f", cachex_got ? (cachex_got_lg * 100.00 / cachex_got) : 0.0);
 	tpl_printf(vars, TPLADD, "BLOCKLIST_SIZE", PRINTF_LOCAL_D, blocklist_size());
-	tpl_addVar(vars, TPLADD, "CACHEEXAGNODELISTDYN", mk_t_cacheex_auto_good_nodes_list());
-	tpl_addVar(vars, TPLADD, "CACHEEXBLYN", mk_t_cacheex_bl_list());
+	char *agn_list = mk_t_cacheex_auto_good_nodes_list();
+	tpl_addVar(vars, TPLADD, "CACHEEXAGNODELISTDYN", agn_list);
+	free_mk_t(agn_list);
+	char *bl_list = mk_t_cacheex_bl_list();
+	tpl_addVar(vars, TPLADD, "CACHEEXBLYN", bl_list);
+	free_mk_t(bl_list);
 #endif
 	tpl_printf(vars, TPLADD, "REL_CACHEXHIT", "%.2f", cachex_got ? (cachex_hit * 100.00 / cachex_got) : 0.0);
 
