@@ -75,7 +75,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - **Root cause:** Clearing `tmp[15] = 0` on a local copy leaves `er->cw[15] == 0xF0`. Immediately afterward, `chk_is_fakecw_entropy(er->cw)` sees both halves non-zero, misclassifies the valid HALF CW as a low-entropy FULL CW (`H2 ≈ 0.54`), marks it `cw_dont_use`, auto-blocklists the valid source node, and splits `ht_cw` deduplication.
   - **Fix direction:** Normalize `er->cw[15] = 0x00` (when `is_halfCW_er(er) && get_odd_even(er) == EVEN_FLAG && er->cw[15] == F0_MARKER`) in the CacheEX/reader normalization step before entropy checks and `add_cache()`.
 
-- [ ] **11. `oscam.whitelist` `h:` lines fall through into `cfg.global_whitelist` and reject all ECMs**
+- [x] **11. `oscam.whitelist` `h:` lines fall through into `cfg.global_whitelist` and reject all ECMs**
   - **Location:** `oscam-config.c:1358-1435` (`global_whitelist_read_int`)
   - **Root cause:** Missing `continue;` after handling `type == 'h'` inserts `'h'` entries into `new_whitelist`; any `oscam.whitelist` with only `h:` lines then causes `chk_global_whitelist()` to return `0` for all ECMs. Also, removing all `h:` lines on reload leaves stale `cfg.ecm_hdr_whitelist` entries because `first_h_option` stays `0`.
   - **Fix direction:** Clear `cfg.ecm_hdr_whitelist` when reloading `oscam.whitelist` (or track whether any `h:` entries were loaded) and `continue;` after processing `type == 'h'` (moving its debug log before `continue`).

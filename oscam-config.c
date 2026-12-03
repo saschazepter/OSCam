@@ -4,6 +4,7 @@
 
 #include "globals.h"
 
+#include "oscam-array.h"
 #include "oscam-conf.h"
 #include "oscam-conf-chk.h"
 #include "oscam-config.h"
@@ -1285,9 +1286,21 @@ int32_t chk_global_whitelist(ECM_REQUEST *er, uint32_t *line)
 
 static struct s_global_whitelist *global_whitelist_read_int(void)
 {
+#ifdef CS_CACHEEX_AIO
+	static bool whitelist_loaded_h = false;
+#endif
 	FILE *fp = open_config_file(cs_whitelist);
 	if(!fp)
-		{ return NULL; }
+	{
+#ifdef CS_CACHEEX_AIO
+		if (whitelist_loaded_h)
+		{
+			ecm_hdr_whitelist_clear(&cfg.ecm_hdr_whitelist);
+			whitelist_loaded_h = false;
+		}
+#endif
+		return NULL;
+	}
 
 	char token[1024], str1[1024];
 	uint8_t type;
@@ -1358,17 +1371,22 @@ static struct s_global_whitelist *global_whitelist_read_int(void)
 		if(type == 'h')
 		{
 			char tmp[1024];
-			memset(tmp, 0 , sizeof(tmp));
+			memset(tmp, 0, sizeof(tmp));
 			snprintf(tmp, sizeof(tmp), "%04X@%06X:%.1006s", caid, provid, str1);
 			if (!first_h_option)
 			{
 				chk_ecm_hdr_whitelist(tmp, &cfg.ecm_hdr_whitelist, 0);
 				first_h_option = 1;
+				whitelist_loaded_h = true;
 			}
 			else
 			{
 				chk_ecm_hdr_whitelist(tmp, &cfg.ecm_hdr_whitelist, 1);
 			}
+			count++;
+			cs_log_dbg(D_TRACE, "whitelist: %c: %04X@%06X:%04X:%04X:%04X:%.1006s",
+						type, caid, provid, srvid, pid, chid, str1);
+			continue;
 		}
 #endif
 		if (!cs_strncat(str1, ",", sizeof(str1))) {
@@ -1408,13 +1426,6 @@ static struct s_global_whitelist *global_whitelist_read_int(void)
 				if(type == 'm')
 					cs_log_dbg(D_TRACE, "whitelist: %c: %04X@%06X:%04X:%04X:%04X:%02X map to %04X@%06X",
 								entry->type, entry->caid, entry->provid, entry->srvid, entry->pid, entry->chid, entry->ecmlen, entry->mapcaid, entry->mapprovid);
-#ifdef CS_CACHEEX_AIO
-				else if (type == 'h')
-				{
-					cs_log_dbg(D_TRACE, "whitelist: %c: %04X@%06X:%04X:%04X:%04X:%.1006s",
-								entry->type, entry->caid, entry->provid, entry->srvid, entry->pid, entry->chid, str1);
-				}
-#endif
 				else
 					cs_log_dbg(D_TRACE, "whitelist: %c: %04X@%06X:%04X:%04X:%04X:%02X",
 								entry->type, entry->caid, entry->provid, entry->srvid, entry->pid, entry->chid, entry->ecmlen);
@@ -1435,6 +1446,14 @@ static struct s_global_whitelist *global_whitelist_read_int(void)
 			p++;
 		}
 	}
+
+#ifdef CS_CACHEEX_AIO
+	if (!first_h_option && whitelist_loaded_h)
+	{
+		ecm_hdr_whitelist_clear(&cfg.ecm_hdr_whitelist);
+		whitelist_loaded_h = false;
+	}
+#endif
 
 	if(count)
 		{ cs_log("%d entries read from %s", count, cs_whitelist); }
