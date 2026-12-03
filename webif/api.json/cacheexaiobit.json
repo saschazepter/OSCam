@@ -10,10 +10,10 @@
     "push":"##PUSH##",
     "pushlg":"##PUSHLG##",
     "got":"##GOT##",
-    "gotlg":"GOTLG",
-    "got_first":"GOT_FIRST",
-    "gotlg_first":"GOTLG_FIRST",
-    "got_first_all":"GOT_FIRST_ALL",
+    "gotlg":"##GOTLG##",
+    "got_first":"##GOT_FIRST##",
+    "gotlg_first":"##GOTLG_FIRST##",
+    "got_first_all":"##GOT_FIRST_SUM##",
     "cwinfo":"##CWCINFO##",
     "hit":"##HIT##",
     "err":"##ERR##",
@@ -23,5 +23,5 @@
     "err_fakecwfile":"##ERR_FAKECWFILE##",
     "err_lowentropy":"##ERR_LOWENTROPY##",
     "err_nullcw":"##ERR_NULLCW##",
-    "err_oddeven":"##ERR_ODDEVEN##",
+    "err_oddeven":"##ERR_ODDEVEN##"
     }

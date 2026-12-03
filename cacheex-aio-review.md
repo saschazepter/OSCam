@@ -80,7 +80,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - **Root cause:** Missing `continue;` after handling `type == 'h'` inserts `'h'` entries into `new_whitelist`; any `oscam.whitelist` with only `h:` lines then causes `chk_global_whitelist()` to return `0` for all ECMs. Also, removing all `h:` lines on reload leaves stale `cfg.ecm_hdr_whitelist` entries because `first_h_option` stays `0`.
   - **Fix direction:** Clear `cfg.ecm_hdr_whitelist` when reloading `oscam.whitelist` (or track whether any `h:` entries were loaded) and `continue;` after processing `type == 'h'` (moving its debug log before `continue`).
 
-- [ ] **12. Invalid JSON & broken placeholders in `oscamapi.json`**
+- [x] **12. Invalid JSON & broken placeholders in `oscamapi.json`**
   - **Location:** `webif/api.json/cacheexaiobit.json:13-27`, `webif/api.json/header.json:40,88`, `webif/api.json/header_aio.json:11`
   - **Root cause:**
     - `cacheexaiobit.json:26` has a trailing comma before `}` -> invalid JSON.
