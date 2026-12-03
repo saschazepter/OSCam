@@ -1258,11 +1258,13 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 						if (obj->caid == er->caid && cxnode == obj->nodeid)
 						{
 							node_in_lastnodes = 1;
-							blocklisted = 1;
 							bl_nodeid = obj->nodeid;
-
 							memcpy(blocked_nodeid, &obj->nodeid, 8);
-							obj->count++;
+							if (!obj->autodetected)
+							{
+								blocklisted = 1;
+								obj->count++;
+							}
 							break;
 						}
 						ht = ht->next;
@@ -1306,7 +1308,7 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 					{
 						CX_HT_NL *obj = ht->data;
 
-						if (obj->caid == er->caid)
+						if (obj->caid == er->caid && cxnode == obj->nodeid)
 						{
 							blocklisted = 1;
 							bl_nodeid = obj->nodeid;

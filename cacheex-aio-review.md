@@ -131,7 +131,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - **Location:** `oscam-cache.c:1108, 1131, 1178, 1297-1360`
   - **Root cause:** `cw` is added to `result->ll_cw` before `get_first_cw()`, so every first 098C/098D CW compares against itself (`sum_er == sum_cw`) and inserts uncorroborated `srcnodeid`s into `ht_agn_cache` with no cap/eviction; `compare_agn` ignores `caid`.
 
-- [ ] **21. Dead branch & hash-collision false block in blocklist logic**
+- [x] **21. Dead branch & hash-collision false block in blocklist logic**
   - **Location:** `module-cacheex.c:1230-1299`
   - **Root cause:** Line 1248 (`!blocklisted && ... && node_in_lastnodes`) is unreachable because lines 1230-1231 already set `blocklisted = 1`; line 1273 (`if (obj->caid == er->caid)`) omits `&& cxnode == obj->nodeid`.
 
