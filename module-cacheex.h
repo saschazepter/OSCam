@@ -24,11 +24,11 @@ int32_t cacheex_add_stats(struct s_client *cl, uint16_t caid, uint16_t srvid, ui
 				, uint8_t localgenerated
 #endif
 );
-int8_t cacheex_maxhop(struct s_client *cl);
+uint16_t cacheex_maxhop(struct s_client *cl);
 #ifdef CS_CACHEEX_AIO
-int8_t cacheex_maxhop_caid(struct s_client *cl, uint16_t caid, uint16_t maxhop);
-int8_t cacheex_maxhop_lg(struct s_client *cl);
-int8_t cacheex_maxhop_lg_caid(struct s_client *cl, uint16_t caid, uint16_t maxhop);
+uint16_t cacheex_maxhop_caid(struct s_client *cl, uint16_t caid, uint16_t maxhop);
+uint16_t cacheex_maxhop_lg(struct s_client *cl);
+uint16_t cacheex_maxhop_lg_caid(struct s_client *cl, uint16_t caid, uint16_t maxhop);
 #endif
 
 #ifdef CS_CACHEEX

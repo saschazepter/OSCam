@@ -687,24 +687,24 @@ int32_t cacheex_add_stats(struct s_client *cl, uint16_t caid, uint16_t srvid, ui
 	return 0;
 }
 
-int8_t cacheex_maxhop(struct s_client *cl)
+uint16_t cacheex_maxhop(struct s_client *cl)
 {
 	int maxhop = 10;
 #ifdef CS_CACHEEX_AIO
-	if (cfg.cacheex_global_maxhop && cfg.cacheex_maxhop)
+	if (cfg.cacheex_global_maxhop && cfg.cacheex_maxhop > 0)
 	{
-		return cfg.cacheex_maxhop;
+		return (uint16_t)cfg.cacheex_maxhop;
 	}
 #endif
-	if(cl->reader && cl->reader->cacheex.maxhop)
+	if(cl->reader && cl->reader->cacheex.maxhop > 0)
 		{ maxhop = cl->reader->cacheex.maxhop; }
-	else if(cl->account && cl->account->cacheex.maxhop)
+	else if(cl->account && cl->account->cacheex.maxhop > 0)
 		{ maxhop = cl->account->cacheex.maxhop; }
-	return maxhop;
+	return (uint16_t)maxhop;
 }
 
 #ifdef CS_CACHEEX_AIO
-int8_t cacheex_maxhop_caid(struct s_client *cl, uint16_t caid, uint16_t maxhop)
+uint16_t cacheex_maxhop_caid(struct s_client *cl, uint16_t caid, uint16_t maxhop)
 {
 	if (cfg.cacheex_global_maxhop && cfg.cacheex_maxhop_per_caid.cvnum)
 	{
@@ -723,57 +723,41 @@ int8_t cacheex_maxhop_caid(struct s_client *cl, uint16_t caid, uint16_t maxhop)
 	return maxhop;
 }
 
-int8_t cacheex_maxhop_lg(struct s_client *cl)
+uint16_t cacheex_maxhop_lg(struct s_client *cl)
 {
 	int max = 10;
 	int maxhop = cacheex_maxhop(cl);
 	int maxhop_lg = maxhop;
 
-	if (cfg.cacheex_global_maxhop && cfg.cacheex_maxhop_lg)
+	if (cfg.cacheex_global_maxhop && cfg.cacheex_maxhop_lg > 0)
 	{
-		return cfg.cacheex_maxhop_lg;
+		return (uint16_t)(cfg.cacheex_maxhop_lg > max ? max : cfg.cacheex_maxhop_lg);
 	}
 
-	if(cl->reader && cl->reader->cacheex.maxhop_lg)
+	if(cl->reader && cl->reader->cacheex.maxhop_lg > 0)
 	{
 		if(cl->reader->cacheex.maxhop_lg > max)
 		{
 			cl->reader->cacheex.maxhop_lg = max;
 		}
 
-		// if(cl->reader->cacheex.maxhop_lg < maxhop)
-		// {
-		// 	maxhop_lg = maxhop;
-		// }
-		// else
-		// {
-			maxhop_lg = cl->reader->cacheex.maxhop_lg;
-		// }
-
+		maxhop_lg = cl->reader->cacheex.maxhop_lg;
 		cl->reader->cacheex.maxhop_lg = maxhop_lg;
 	}
-	else if(cl->account && cl->account->cacheex.maxhop_lg)
+	else if(cl->account && cl->account->cacheex.maxhop_lg > 0)
 	{
 		if(cl->account->cacheex.maxhop_lg > max)
 		{
 			cl->account->cacheex.maxhop_lg = max;
 		}
 
-		// if(cl->account->cacheex.maxhop_lg < maxhop)
-		// {
-		// 	maxhop_lg = maxhop;
-		// }
-		// else
-		// {
-			maxhop_lg = cl->account->cacheex.maxhop_lg;
-		// }
-
+		maxhop_lg = cl->account->cacheex.maxhop_lg;
 		cl->account->cacheex.maxhop_lg = maxhop_lg;
 	}
-	return maxhop_lg;
+	return (uint16_t)maxhop_lg;
 }
 
-int8_t cacheex_maxhop_lg_caid(struct s_client *cl, uint16_t caid, uint16_t maxhop)
+uint16_t cacheex_maxhop_lg_caid(struct s_client *cl, uint16_t caid, uint16_t maxhop)
 {
 	if (cfg.cacheex_global_maxhop && cfg.cacheex_maxhop_lg_per_caid.cvnum)
 	{

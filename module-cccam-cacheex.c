@@ -668,21 +668,21 @@ void cc_cacheex_feature_trigger(struct s_client *cl, int32_t feature, uint8_t mo
 			// set payload
 			if (cfg.cacheex_global_maxhop)
 			{
-				payload[i] = cacheex_maxhop(cl);
+				payload[i] = (cfg.cacheex_maxhop > 0) ? (uint8_t)cfg.cacheex_maxhop : 0;
 				i += 1;
-				payload[i] = cacheex_maxhop_lg(cl);
+				payload[i] = (cfg.cacheex_maxhop_lg > 0) ? (uint8_t)cfg.cacheex_maxhop_lg : 0;
 				break;
 			}
 
 			if(mode == 2)
 			{
-				if(cl->reader->cacheex.maxhop)
-					payload[i] = cl->reader->cacheex.maxhop;
+				if(cl->reader->cacheex.maxhop > 0)
+					payload[i] = (uint8_t)cl->reader->cacheex.maxhop;
 				else
 					payload[i] = 0;
 				i += 1;
 
-				if(cl->reader->cacheex.maxhop_lg)
+				if(cl->reader->cacheex.maxhop_lg > 0)
 					payload[i] = cl->reader->cacheex.maxhop_lg;
 				else
 					payload[i] = 0;

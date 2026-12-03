@@ -147,7 +147,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - **Location:** `oscam-reader.c:1202-1208`
   - **Root cause:** Sets `er->localgenerated = 1` unconditionally without checking `ea->rc == E_FOUND`.
 
-- [ ] **25. CacheEX maxhop truncation / sign-extension & Camd35 feature-16 asymmetry**
+- [x] **25. CacheEX maxhop truncation / sign-extension & Camd35 feature-16 asymmetry**
   - **Location:** `module-cacheex.c:693-779`, `module-camd35-cacheex.c:664-702, 1405-1427`, `module-cccam-cacheex.c:669-675, 1479-1503`
   - **Root cause:** `int8_t` return values truncate `uint16_t` CAID overrides and sign-extend into `uint16_t` (negative or `>= 128` values bypass maxhop); Camd35 feature trigger wasn't updated for `cfg.cacheex_global_maxhop`; CCcam sends `10` instead of `0` when global maxhop is `0`.
 
