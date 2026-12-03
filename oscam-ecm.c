@@ -2537,12 +2537,18 @@ int32_t write_ecm_answer(struct s_reader *reader, ECM_REQUEST *er, int8_t rc, ui
 				char cwstr[33];
 				cs_hexdump(0, cw, 16, cwstr, sizeof(cwstr));
 				cs_log("CW %s - %04X:%06X:%04X from reader %s not used: time elapsed from ECM-request => CW : %" PRId64 "ms < %hums", cwstr, er->caid, er->prid, er->srvid, reader ? reader->label : "-", ecm_cw_time, cw_min_time);
-				if(er->reader_requested == er->reader_count)
+				ea->status |= REQUEST_ANSWERED;
+				ea->rc = E_NOTFOUND;
+				bool trigger_fallback = (er->reader_requested == er->reader_count);
+				if (trigger_fallback)
 				{
-					er->cw_dont_use = 1;
-					fallback_timeout(er);
+					__atomic_store_n(&er->cw_dont_use, 1, __ATOMIC_RELEASE);
 				}
 				cs_writeunlock(__func__, &ea->ecmanswer_lock);
+				if (trigger_fallback)
+				{
+					fallback_timeout(er);
+				}
 				return 0;
 			}
 		}

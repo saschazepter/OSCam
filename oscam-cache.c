@@ -219,6 +219,19 @@ void init_cache(void)
 	{
 		cache_init_done = 1;
 	}
+
+	if (!cfg.ll_cacheex_blocklist)
+	{
+		cfg.ll_cacheex_blocklist = ll_create("ll_cacheex_blocklist");
+	}
+	if (!cfg.ll_cacheex_whitelist)
+	{
+		cfg.ll_cacheex_whitelist = ll_create("ll_cacheex_whitelist");
+	}
+	if (!cfg.ll_cacheex_wl_nodes_caid)
+	{
+		cfg.ll_cacheex_wl_nodes_caid = ll_create("ll_cacheex_wl_nodes_caid");
+	}
 #endif
 }
 
@@ -370,7 +383,7 @@ CW *get_first_cw(ECMHASH *ecmhash, ECM_REQUEST *er
 	while (j) {
 		cw = get_data_from_node(j);
 #ifdef CS_CACHEEX_AIO
-		if (cw && !cw->got_bad_cwc && (cpsHit || (cw->odd_even == get_odd_even(er) && !cw->dont_use)))
+		if (cw && !cw->got_bad_cwc && (cpsHit || (cw->odd_even == get_odd_even(er) && !__atomic_load_n(&cw->dont_use, __ATOMIC_ACQUIRE))))
 #else
 		if(cw && cw->odd_even == get_odd_even(er) && !cw->got_bad_cwc)
 #endif
@@ -516,7 +529,7 @@ struct ecm_request_t *check_cache(ECM_REQUEST *er, struct s_client *cl)
 				{
 					result = find_hash_table(&ht_cache, &result_cps->csp_hash, sizeof(int32_t), &compare_csp_hash);
 					cw = get_first_cw(result, er, true);
-					if (cw && !cw->dont_use)
+					if (cw && !__atomic_load_n(&cw->dont_use, __ATOMIC_ACQUIRE))
 					{
 						struct s_client *clcall = cur_client();
 						if (clcall && clcall->tid)
@@ -561,7 +574,7 @@ struct ecm_request_t *check_cache(ECM_REQUEST *er, struct s_client *cl)
 		)
  	{
 #ifdef CS_CACHEEX_AIO
-		if (!cw->dont_use)
+		if (!__atomic_load_n(&cw->dont_use, __ATOMIC_ACQUIRE))
 		{
 			uint16_t cw_min_time = 0;
 			if (check_client(cl) && cl && cl->account && (cl->account->cw_min_time.cvnum > 0))
@@ -585,15 +598,15 @@ struct ecm_request_t *check_cache(ECM_REQUEST *er, struct s_client *cl)
 					cs_hexdump(0, cw->cw, 16, cwstr, sizeof(cwstr));
 
 					cs_log("CW %s - %04X:%06X:%04X in cache not used (peer: %s - srcid:  %" PRIu64 "X): time elapsed from ECM-request => CW first-income: %" PRId64 "ms < %hums", cwstr, er->caid, er->prid, er->srvid, is_valid_client(cw->cacheex_src) ? username(cw->cacheex_src) : "unknown", cacheex_node_id(cw->cacheex_srcid), ecm_cw_time, cw_min_time);
-					cw->dont_use = 1;
-					er->cw_dont_use = 1;
+					__atomic_store_n(&cw->dont_use, 1, __ATOMIC_RELEASE);
+					__atomic_store_n(&er->cw_dont_use, 1, __ATOMIC_RELEASE);
 				}
 			}
 		}
 
-		if (cw->dont_use || er->cw_dont_use)
+		if (__atomic_load_n(&cw->dont_use, __ATOMIC_ACQUIRE) || __atomic_load_n(&er->cw_dont_use, __ATOMIC_ACQUIRE))
 		{
-			er->cw_dont_use = 1;
+			__atomic_store_n(&er->cw_dont_use, 1, __ATOMIC_RELEASE);
 			goto out_err;
 		}
 #endif
@@ -1202,7 +1215,7 @@ void add_cache(ECM_REQUEST *er)
 				{
 					er->cw_count |= 0x10000000;
 					cw->count |= 0x10000000;
-					cw_first->dont_use = 1;
+					__atomic_store_n(&cw_first->dont_use, 1, __ATOMIC_RELEASE);
 
 					if (cfg.cacheex_bl_nodes_caid_autodetect)
 					{

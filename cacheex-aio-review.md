@@ -109,7 +109,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - **Root cause:** `er->cw_count |= 0x10000000`, copied to `cw->count`, then `er->cw_count += cw->count` overflows bit 28 into bit 29 (`0x20000001`), clearing the prio flag and corrupting the CW count. Also, line 1186 sets the prio bit *after* `cw->count` was copied at line 1077.
   - **Fix direction:** Separate flag bits (`flags = (er->cw_count | cw->count) & 0x1F000000`) from the numeric counter before adding/merging, or store flags in dedicated struct fields.
 
-- [ ] **17. Locking hazards on `cw->dont_use`, `cfg.ll_cacheex_blocklist`, and `ea->ecmanswer_lock`**
+- [x] **17. Locking hazards on `cw->dont_use`, `cfg.ll_cacheex_blocklist`, and `ea->ecmanswer_lock`**
   - `oscam-cache.c:480, 578-586`: writes `cw->dont_use = 1` / `er->cw_dont_use = 1` while holding read locks.
   - `module-cacheex.c:30-44, 1157...`: `cacheex_set_cw_dont_use()` takes global `ecmcache_lock` write lock on a thread-private `er` while shared `er` writes in `check_cache()` and `write_ecm_answer()` don't.
   - `module-cacheex.c:301-314, 1597-1626`: unlocked lazy init of `cfg.ll_cacheex_blocklist`, mutation of `entry->time` under read lock, reading entries after `ll_iter_next()` drops its lock in `cacheex_cleanup_blocklist()`, and TOCTOU duplicates between `ll_li_destroy()` and `ll_append()`.

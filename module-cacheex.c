@@ -12,6 +12,7 @@
 #include "oscam-client.h"
 #include "oscam-conf.h"
 #include "oscam-ecm.h"
+#include "oscam-garbage.h"
 #include "oscam-hashtable.h"
 #include "oscam-lock.h"
 #include "oscam-net.h"
@@ -45,18 +46,12 @@ extern pthread_rwlock_t wl_cache_lock;
 #ifdef CS_CACHEEX_AIO
 static inline uint8_t cacheex_get_cw_dont_use(ECM_REQUEST *er)
 {
-	uint8_t value;
-	cs_readlock(__func__, &ecmcache_lock);
-	value = er->cw_dont_use;
-	cs_readunlock(__func__, &ecmcache_lock);
-	return value;
+	return __atomic_load_n(&er->cw_dont_use, __ATOMIC_ACQUIRE);
 }
 
 static inline void cacheex_set_cw_dont_use(ECM_REQUEST *er)
 {
-	cs_writelock(__func__, &ecmcache_lock);
-	er->cw_dont_use = 1;
-	cs_writeunlock(__func__, &ecmcache_lock);
+	__atomic_store_n(&er->cw_dont_use, 1, __ATOMIC_RELEASE);
 }
 #endif
 
@@ -290,28 +285,47 @@ void cacheex_cleanup_hitcache(bool force)
 #ifdef CS_CACHEEX_AIO
 void cacheex_cleanup_blocklist(void)
 {
-	if (cfg.cacheex_block_nodes_time > 0)
+	if (cfg.cacheex_block_nodes_time > 0 && cfg.ll_cacheex_blocklist)
 	{
-		CX_NL_DATA *cacheex_block_entry;
+		LLIST *l = cfg.ll_cacheex_blocklist;
 		struct timeb now;
 		int64_t gone;
 
 		cs_ftime(&now);
 
-		LL_ITER itr = ll_iter_create(cfg.ll_cacheex_blocklist);
-
-		while ((cacheex_block_entry = ll_iter_next(&itr)))
+		cs_writelock(__func__, &l->lock);
+		if (!l->flag)
 		{
-			if (!cacheex_block_entry->permanent)
+			LL_NODE *prev = NULL;
+			LL_NODE *cur = l->initial;
+			while (cur)
 			{
-				gone = comp_timeb(&now, &cacheex_block_entry->time);
-
-					if (gone > (cfg.cacheex_block_nodes_time * 1000))
+				LL_NODE *nxt = cur->nxt;
+				CX_NL_DATA *cacheex_block_entry = cur->obj;
+				if (cacheex_block_entry && !cacheex_block_entry->permanent)
+				{
+					gone = comp_timeb(&now, &cacheex_block_entry->time);
+					if (gone > ((int64_t)cfg.cacheex_block_nodes_time * 1000))
 					{
-						ll_iter_remove_data(&itr);
+						if (prev)
+							{ prev->nxt = nxt; }
+						else
+							{ l->initial = nxt; }
+						if (cur == l->last)
+							{ l->last = prev; }
+						l->count--;
+						l->version++;
+						add_garbage(cacheex_block_entry);
+						add_garbage(cur);
+						cur = nxt;
+						continue;
 					}
 				}
+				prev = cur;
+				cur = nxt;
 			}
+		}
+		cs_writeunlock(__func__, &l->lock);
 	}
 }
 
@@ -1619,39 +1633,60 @@ crcdefaultcheckclient: ;
 			cacheex_set_cw_dont_use(er);
 
 			// block node
-			if (cfg.cacheex_block_nodes)
+			if (cfg.cacheex_block_nodes && cfg.ll_cacheex_blocklist)
 			{
+				LLIST *l = cfg.ll_cacheex_blocklist;
+				uint64_t src_nodeid = cacheex_node_id(er->cacheex_srcid);
 				uint8_t updated = 0;
 
-				if (!cfg.ll_cacheex_blocklist)
+				cs_writelock(__func__, &l->lock);
+				if (!l->flag)
 				{
-					cfg.ll_cacheex_blocklist = ll_create("ll_cacheex_blocklist");
-				}
-
-				LL_LOCKITER *li = ll_li_create(cfg.ll_cacheex_blocklist, 0);
-
-				while ((cacheex_block_entry = ll_li_next(li)))
-				{
-					if (cacheex_block_entry->nodeid == cacheex_node_id(er->cacheex_srcid))
+					for (LL_NODE *n = l->initial; n; n = n->nxt)
 					{
-						cs_log_dbg(D_CACHEEX, "cacheex_blocklist: entry for %" PRIu64 " UPDATED", cacheex_node_id(er->cacheex_srcid));
-						cs_ftime(&cacheex_block_entry->time);
-						updated = 1;
-						break;
+						cacheex_block_entry = n->obj;
+						if (cacheex_block_entry && cacheex_block_entry->nodeid == src_nodeid)
+						{
+							cs_ftime(&cacheex_block_entry->time);
+							updated = 1;
+							break;
+						}
+					}
+
+					if (!updated)
+					{
+						LL_NODE *new_node = NULL;
+						if (cs_malloc(&cacheex_block_entry, sizeof(CX_NL_DATA)))
+						{
+							if (cs_malloc(&new_node, sizeof(LL_NODE)))
+							{
+								cacheex_block_entry->nodeid = src_nodeid;
+								cacheex_block_entry->permanent = 0;
+								cs_ftime(&cacheex_block_entry->time);
+								new_node->obj = cacheex_block_entry;
+								if (l->last)
+									{ l->last->nxt = new_node; }
+								else
+									{ l->initial = new_node; }
+								l->last = new_node;
+								l->count++;
+							}
+							else
+							{
+								NULLFREE(cacheex_block_entry);
+							}
+						}
 					}
 				}
-				ll_li_destroy(li);
+				cs_writeunlock(__func__, &l->lock);
 
-				if (!updated)
+				if (updated)
 				{
-					if (cs_malloc(&cacheex_block_entry, sizeof(CX_NL_DATA)))
-					{
-						cacheex_block_entry->nodeid = cacheex_node_id(er->cacheex_srcid);
-						cacheex_block_entry->permanent = 0;
-						cs_ftime(&cacheex_block_entry->time);
-						ll_append(cfg.ll_cacheex_blocklist, cacheex_block_entry);
-						cs_log_dbg(D_CACHEEX, "cacheex_blocklist: entry for %" PRIu64 " INSERTED", cacheex_node_id(er->cacheex_srcid));
-					}
+					cs_log_dbg(D_CACHEEX, "cacheex_blocklist: entry for %" PRIu64 " UPDATED", src_nodeid);
+				}
+				else
+				{
+					cs_log_dbg(D_CACHEEX, "cacheex_blocklist: entry for %" PRIu64 " INSERTED", src_nodeid);
 				}
 			}
 		}
