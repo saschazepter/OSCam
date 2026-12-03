@@ -115,7 +115,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - `module-cacheex.c:301-314, 1597-1626`: unlocked lazy init of `cfg.ll_cacheex_blocklist`, mutation of `entry->time` under read lock, reading entries after `ll_iter_next()` drops its lock in `cacheex_cleanup_blocklist()`, and TOCTOU duplicates between `ll_li_destroy()` and `ll_append()`.
   - `oscam-ecm.c:2505, 2540-2546`: `write_ecm_answer()` holds `ea->ecmanswer_lock` write lock across `fallback_timeout(er)` and returns without marking `ea->status |= REQUEST_ANSWERED` (leaving `ea` stuck until timeout).
 
-- [ ] **18. WebIF live polling bugs (`usercol26` collision, missing `usercol29`, wrong `totals.rel_cwoklg` key)**
+- [x] **18. WebIF live polling bugs (`usercol26` collision, missing `usercol29`, wrong `totals.rel_cwoklg` key)**
   - **Location:** `webif/userconfig/userconfig_entry.html:6`, `webif/userconfig/userconfig_entry_aio.html:13`, `webif/include/jscript.js:639-644, 1085`
   - **Root cause:** Non-AIO uses `usercol26` for AU, so `jscript.js` blanks AU with `undefined` (`cwcachelg`); AIO `usercol29` (`cwokall`) is never polled; line 1085 passes `"totals.rel_cwoklg"` instead of `"rel_cwoklg"`.
 
