@@ -99,7 +99,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - **Config save leaks:** `oscam-config-global.c:363-370, 442-449, 496-503, 539-546` execute `return;` before `free_mk_t(value);`.
   - **WebIF CacheEX page leaks:** `module-webif.c:9159-9160` passes `mk_t_cacheex_auto_good_nodes_list()` and `mk_t_cacheex_bl_list()` directly to `tpl_addVar()` without calling `free_mk_t()`.
 
-- [ ] **15. Uninitialized stack structs passed to `ll_contains_data()` (`memcmp` UB)**
+- [x] **15. Uninitialized stack structs passed to `ll_contains_data()` (`memcmp` UB)**
   - **Location:** `module-cacheex.c:1144-1147` (`CAIDTAB_DATA caid_list`), `oscam-cache.c:1132-1137` (`CX_NL_DATA wl_data`)
   - **Root cause:** Uninitialized struct fields and padding bytes are compared by `memcmp()`, causing UB and breaking CAID/global whitelist matching.
   - **Fix direction:** Zero-initialize structs (`= {0}` or `memset`) or use a dedicated field-comparison helper instead of `ll_contains_data()`.

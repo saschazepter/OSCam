@@ -1140,6 +1140,7 @@ void add_cache(ECM_REQUEST *er)
 		CW *cw_first = get_first_cw(result, er, false);
 		CX_NL_DATA wl_data;
 		uint8_t whitelisted = 0;
+		memset(&wl_data, 0, sizeof(wl_data));
 		wl_data.nodeid = cacheex_node_id(er->cacheex_srcid);
 		wl_data.permanent = 1;
 

@@ -1148,6 +1148,7 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 		if (!caid_whitelisted && cfg.cacheex_wl_nodes_caid)
 		{
 			CAIDTAB_DATA caid_list;
+			memset(&caid_list, 0, sizeof(caid_list));
 			caid_list.caid = er->caid;
 
 			if (ll_contains_data(cfg.ll_cacheex_wl_nodes_caid, &caid_list, sizeof(CAIDTAB_DATA)))
