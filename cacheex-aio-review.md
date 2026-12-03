@@ -135,7 +135,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - **Location:** `module-cacheex.c:1230-1299`
   - **Root cause:** Line 1248 (`!blocklisted && ... && node_in_lastnodes`) is unreachable because lines 1230-1231 already set `blocklisted = 1`; line 1273 (`if (obj->caid == er->caid)`) omits `&& cxnode == obj->nodeid`.
 
-- [ ] **22. `get_first_cw(..., true)` returns `dont_use` head CW instead of advancing**
+- [x] **22. `get_first_cw(..., true)` returns `dont_use` head CW instead of advancing**
   - **Location:** `oscam-cache.c:363, 508-509`
   - **Root cause:** `(cpsHit || (cw->odd_even == get_odd_even(er) && !cw->dont_use))` short-circuits `!cw->dont_use` when `cpsHit == true`.
 

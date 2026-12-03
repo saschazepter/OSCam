@@ -383,7 +383,7 @@ CW *get_first_cw(ECMHASH *ecmhash, ECM_REQUEST *er
 	while (j) {
 		cw = get_data_from_node(j);
 #ifdef CS_CACHEEX_AIO
-		if (cw && !cw->got_bad_cwc && (cpsHit || (cw->odd_even == get_odd_even(er) && !__atomic_load_n(&cw->dont_use, __ATOMIC_ACQUIRE))))
+		if (cw && !cw->got_bad_cwc && !__atomic_load_n(&cw->dont_use, __ATOMIC_ACQUIRE) && (cpsHit || cw->odd_even == get_odd_even(er)))
 #else
 		if(cw && cw->odd_even == get_odd_even(er) && !cw->got_bad_cwc)
 #endif
