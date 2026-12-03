@@ -20,6 +20,9 @@
 #include "cscrypt/rc6.h"
 #include "cscrypt/bn.h"
 #include "oscam-aes.h"
+#ifdef CS_CACHEEX_AIO
+#include "oscam-cache.h"
+#endif
 
 struct test_vec
 {
@@ -1423,6 +1426,87 @@ static int run_crypto_tests(void)
 	failures += run_bn_extra_tests();
 	return failures;
 }
+
+#ifdef CS_CACHEEX_AIO
+static int run_cache_matcher_tests(void)
+{
+	int failures = 0;
+	struct s_cache_matcher entry;
+	char norm[1024];
+
+	printf("cache_matcher_parse_line (oscam.cachematch)\n");
+
+	/* Standard line */
+	memset(&entry, 0, sizeof(entry));
+	if (cache_matcher_parse_line("0963:000001:1234=0963:000002:ABCD\n", &entry, norm, sizeof(norm)) != 1
+		|| entry.caid != 0x0963 || entry.provid != 0x000001 || entry.srvid != 0x1234
+		|| entry.to_caid != 0x0963 || entry.to_provid != 0x000002 || entry.to_srvid != 0xABCD)
+	{
+		printf(" FAIL: standard line\n");
+		failures++;
+	}
+
+	/* Leading spaces, inline spaces, empty fields (::, :=, trailing :), inline comment */
+	memset(&entry, 0, sizeof(entry));
+	if (cache_matcher_parse_line("  098C : : = 098D : : # inline comment\r\n", &entry, norm, sizeof(norm)) != 1
+		|| entry.caid != 0x098C || entry.provid != 0 || entry.srvid != 0
+		|| entry.to_caid != 0x098D || entry.to_provid != 0 || entry.to_srvid != 0
+		|| strcmp(norm, "098C:0:0=098D:0:0") != 0)
+	{
+		printf(" FAIL: leading space + empty fields + comment (norm='%s')\n", norm);
+		failures++;
+	}
+
+	/* Comments and blank lines */
+	if (cache_matcher_parse_line("   # indented comment\n", &entry, norm, sizeof(norm)) != 0
+		|| cache_matcher_parse_line("// slash comment\n", &entry, norm, sizeof(norm)) != 0
+		|| cache_matcher_parse_line("   \t\r\n", &entry, norm, sizeof(norm)) != 0)
+	{
+		printf(" FAIL: comment/blank lines\n");
+		failures++;
+	}
+
+	/* Crafted 1023-char ':' expansion overflow & leading-space underflow tests */
+	char colons[1024];
+	memset(colons, ':', sizeof(colons) - 1);
+	colons[sizeof(colons) - 1] = '\0';
+	if (cache_matcher_parse_line(colons, &entry, norm, sizeof(norm)) != -1)
+	{
+		printf(" FAIL: 1023 colons should be rejected safely\n");
+		failures++;
+	}
+
+	char spaces_and_rule[1024];
+	memset(spaces_and_rule, ' ', sizeof(spaces_and_rule) - 1);
+	spaces_and_rule[sizeof(spaces_and_rule) - 1] = '\0';
+	if (cache_matcher_parse_line(spaces_and_rule, &entry, norm, sizeof(norm)) != 0)
+	{
+		printf(" FAIL: 1023 spaces should return 0\n");
+		failures++;
+	}
+
+	/* Overlong (>1024) non-whitespace line */
+	char overlong[1200];
+	memset(overlong, 'A', sizeof(overlong) - 1);
+	overlong[sizeof(overlong) - 1] = '\0';
+	if (cache_matcher_parse_line(overlong, &entry, norm, sizeof(norm)) != -1)
+	{
+		printf(" FAIL: overlong line should be rejected\n");
+		failures++;
+	}
+
+	/* Small caller norm buffer */
+	char tiny[8];
+	if (cache_matcher_parse_line("0963:000001:1234=0963:000002:ABCD", &entry, tiny, sizeof(tiny)) != -1)
+	{
+		printf(" FAIL: tiny norm buffer should reject cleanly\n");
+		failures++;
+	}
+
+	return failures;
+}
+#endif
+
 int run_all_tests(void)
 {
 	int failures = 0;
@@ -1678,6 +1762,9 @@ int run_all_tests(void)
 	failures += run_parser_test(&caidtab_test);
 
 	failures += run_crypto_tests();
+#ifdef CS_CACHEEX_AIO
+	failures += run_cache_matcher_tests();
+#endif
 
 	printf("Summary: %d failure(s)\n", failures);
 	return failures;

@@ -1636,6 +1636,84 @@ void cleanup_cache(bool force)
 // - oscam.cachematch
 //Format:
 //caid:provid:srvid=caid:provid:srvid
+int32_t cache_matcher_parse_line(const char *raw, struct s_cache_matcher *out, char *norm, size_t norm_size)
+{
+	char stripped[1024];
+	char local_norm[1024];
+	char *dst = (norm && norm_size > 0) ? norm : local_norm;
+	size_t dst_size = (norm && norm_size > 0) ? norm_size : sizeof(local_norm);
+
+	if (!raw || !out)
+	{
+		return -1;
+	}
+
+	dst[0] = '\0';
+
+	size_t s_len = 0;
+	for (size_t i = 0; raw[i] != '\0'; i++)
+	{
+		char c = raw[i];
+		if (c == '#' || c == '/')
+		{
+			break;
+		}
+		if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
+		{
+			continue;
+		}
+		if (s_len + 1 >= sizeof(stripped))
+		{
+			return -1;
+		}
+		stripped[s_len++] = c;
+	}
+	stripped[s_len] = '\0';
+
+	if (s_len == 0)
+	{
+		return 0;
+	}
+
+	size_t out_pos = 0;
+	for (size_t i = 0; i < s_len; i++)
+	{
+		if (out_pos + 1 >= dst_size)
+		{
+			dst[out_pos] = '\0';
+			return -1;
+		}
+		dst[out_pos++] = stripped[i];
+
+		if (stripped[i] == ':' &&
+			(stripped[i + 1] == ':' || stripped[i + 1] == '=' || stripped[i + 1] == '\0'))
+		{
+			if (out_pos + 1 >= dst_size)
+			{
+				dst[out_pos] = '\0';
+				return -1;
+			}
+			dst[out_pos++] = '0';
+		}
+	}
+	dst[out_pos] = '\0';
+
+	uint32_t caid = 0, srvid = 0, to_caid = 0, to_srvid = 0, provid = 0, to_provid = 0;
+	int32_t ret = sscanf(dst, "%04X:%06X:%04X=%04X:%06X:%04X", &caid, &provid, &srvid, &to_caid, &to_provid, &to_srvid);
+	if (ret < 6)
+	{
+		return -1;
+	}
+
+	out->caid = (uint16_t)caid;
+	out->provid = provid;
+	out->srvid = (uint16_t)srvid;
+	out->to_caid = (uint16_t)to_caid;
+	out->to_provid = to_provid;
+	out->to_srvid = (uint16_t)to_srvid;
+	return 1;
+}
+
 static struct s_cache_matcher *cache_matcher_read_int(void)
 {
 	FILE *fp = open_config_file(cs_cache_matcher);
@@ -1649,47 +1727,37 @@ static struct s_cache_matcher *cache_matcher_read_int(void)
 
 	char token[1024];
 
-	int32_t i, ret, count = 0;
+	int32_t count = 0;
 	struct s_cache_matcher *new_cache_matcher = NULL, *entry, *last = NULL;
 	uint32_t line = 0;
 
 	while (fgets(token, sizeof(token), fp))
 	{
 		line++;
-		if (strlen(token) <= 1) { continue; }
-		if (token[0] == '#' || token[0] == '/') { continue; }
-
-		int32_t len = (int32_t)strlen(token);
-		for (i = 0; i <= len; i++)
+		size_t raw_len = strlen(token);
+		if (raw_len == sizeof(token) - 1 && token[raw_len - 1] != '\n')
 		{
-			if (token[i] == ' ')
+			int ch;
+			while ((ch = fgetc(fp)) != EOF && ch != '\n')
 			{
-				memmove(&token[i], &token[i+1], (size_t)(len - i + 1));
-				len--;
-				i--;
-			}
-			if (token[i] == ':' && (token[i+1] == ':' || token[i+1] == '=' || token[i+1] == '\0'))
-			{
-				memmove(&token[i+2], &token[i+1], (size_t)(len - i + 1));
-				len++;
-				token[i+1] = '0';
-			}
-
-			if (token[i] == '#' || token[i] == '/')
-			{
-				token[i] = '\0';
-				break;
+				/* discard remainder of overlong line */
 			}
 		}
 
-		uint32_t caid = 0, srvid = 0, to_caid = 0, to_srvid = 0,  provid = 0, to_provid = 0;
-
-		cs_log("oscam.cachematch: line %u: %s", line, token);
-		ret = sscanf(token, "%04X:%06X:%04X=%04X:%06X:%04X", &caid, &provid, &srvid, &to_caid, &to_provid, &to_srvid);
-
-		if (ret < 6)
+		struct s_cache_matcher parsed;
+		char norm[1024];
+		int32_t status = cache_matcher_parse_line(token, &parsed, norm, sizeof(norm));
+		if (status == 0)
 		{
-			cs_log("oscam.cachematch: invalid format on line %u: %s", line, token);
+			continue;
+		}
+		if (norm[0])
+		{
+			cs_log("oscam.cachematch: line %u: %s", line, norm);
+		}
+		if (status < 0)
+		{
+			cs_log("oscam.cachematch: invalid format on line %u: %s", line, norm[0] ? norm : "(line too long)");
 			continue;
 		}
 
@@ -1700,14 +1768,14 @@ static struct s_cache_matcher *cache_matcher_read_int(void)
 		}
 		count++;
 		entry->line = line;
-		entry->caid = caid;
-		entry->provid = provid;
-		entry->srvid = srvid;
-		entry->to_caid = to_caid;
-		entry->to_provid = to_provid;
-		entry->to_srvid = to_srvid;
+		entry->caid = parsed.caid;
+		entry->provid = parsed.provid;
+		entry->srvid = parsed.srvid;
+		entry->to_caid = parsed.to_caid;
+		entry->to_provid = parsed.to_provid;
+		entry->to_srvid = parsed.to_srvid;
 
-		cs_log("oscam.cachematch: %04X:%06X:%04X=%04X:%06X:%04X",entry->caid, entry->provid, entry->srvid, entry->to_caid, entry->to_provid, entry->to_srvid);
+		cs_log("oscam.cachematch: %04X:%06X:%04X=%04X:%06X:%04X", entry->caid, entry->provid, entry->srvid, entry->to_caid, entry->to_provid, entry->to_srvid);
 
 		if (!new_cache_matcher)
 		{

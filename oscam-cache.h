@@ -22,6 +22,7 @@ bool cw_cache_check(ECM_REQUEST *er);
 void cw_cache_cleanup(bool force);
 int compare_csp_hash(const void *arg, const void *obj);
 void cacheex_get_srcnodeid(ECM_REQUEST *er, uint8_t *remotenodeid);
+int32_t cache_matcher_parse_line(const char *raw, struct s_cache_matcher *out, char *norm, size_t norm_size);
 void cache_load_config_file(void);
 #endif
 #endif

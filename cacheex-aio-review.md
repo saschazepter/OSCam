@@ -7,7 +7,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
 
 ## Critical — Crashes, Memory Corruption & Concurrency
 
-- [ ] **1. Stack buffer overflow & underflow in `oscam.cachematch` parser**
+- [x] **1. Stack buffer overflow & underflow in `oscam.cachematch` parser**
   - **Location:** `oscam-cache.c:1650-1683` (`cache_matcher_read_int`)
   - **Root cause:** In-place edits on `char token[1024]` have three bounds bugs:
     1. Leading `' '` (`i == 0`) executes `i--` (`i = -1`) and falls through to lines 1671/1678 reading `token[-1]`.
