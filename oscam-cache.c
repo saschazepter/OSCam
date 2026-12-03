@@ -145,6 +145,11 @@ static int8_t cache_init_done = 0;
 
 #ifdef CS_CACHEEX_AIO
 static int8_t cw_cache_init_done = 0;
+#ifdef CS_CACHEEX_AIO
+#define CW_COUNT_FLAG_MASK UINT32_C(0x1F000000)
+#define CW_COUNT_VAL_MASK  UINT32_C(0x00FFFFFF)
+#endif
+
 static uint32_t lg_cache_size = 0;
 
 void init_cw_cache(void)
@@ -1083,7 +1088,7 @@ void add_cache(ECM_REQUEST *er)
 				cw->cwc_cycletime = er->cwc_cycletime;
 				cw->cwc_next_cw_cycle = er->cwc_next_cw_cycle;
 #ifdef CS_CACHEEX_AIO
-				cw->count = er->cw_count;
+				cw->count = er->cw_count & CW_COUNT_FLAG_MASK;
 #else
 				cw->count= 0;
 #endif
@@ -1196,6 +1201,7 @@ void add_cache(ECM_REQUEST *er)
 				if (sum_er < sum_cw)
 				{
 					er->cw_count |= 0x10000000;
+					cw->count |= 0x10000000;
 					cw_first->dont_use = 1;
 
 					if (cfg.cacheex_bl_nodes_caid_autodetect)
@@ -1411,27 +1417,22 @@ void add_cache(ECM_REQUEST *er)
 	{
 		if (!cw->dont_use)
 		{
+			uint32_t inc = 1;
 			if (er->cacheex_src != NULL)
 			{
 				if (er->cacheex_src->account && er->cacheex_src->account->cacheex.cw_multiplier > 1)
 				{
-					cw->count += er->cacheex_src->account->cacheex.cw_multiplier;
+					inc = er->cacheex_src->account->cacheex.cw_multiplier;
 				}
 				else if (er->cacheex_src->reader && er->cacheex_src->reader->cacheex.cw_multiplier > 1)
 				{
-					cw->count += er->cacheex_src->reader->cacheex.cw_multiplier;
-				}
-				else
-				{
-					cw->count++;
+					inc = er->cacheex_src->reader->cacheex.cw_multiplier;
 				}
 			}
-			else
-			{
-#endif
-				cw->count++;
-#ifdef CS_CACHEEX_AIO
-			}
+			uint32_t flags = (cw->count | er->cw_count) & CW_COUNT_FLAG_MASK;
+			uint32_t cur_val = cw->count & CW_COUNT_VAL_MASK;
+			uint32_t new_val = (cur_val <= CW_COUNT_VAL_MASK - inc) ? (cur_val + inc) : CW_COUNT_VAL_MASK;
+			cw->count = flags | new_val;
 		}
 	}
 	else
@@ -1441,13 +1442,19 @@ void add_cache(ECM_REQUEST *er)
 		SAFE_RWLOCK_UNLOCK(&cache_lock);
 		return;
 	}
+#else
+	cw->count++;
 #endif
 
 #ifdef CS_CACHEEX_AIO
 	// add count to er for checking @ cacheex_push
 	if (!cw->dont_use)
 	{
-		er->cw_count += cw->count;
+		uint32_t flags = (er->cw_count | cw->count) & CW_COUNT_FLAG_MASK;
+		uint32_t er_val = er->cw_count & CW_COUNT_VAL_MASK;
+		uint32_t cw_val = cw->count & CW_COUNT_VAL_MASK;
+		uint32_t sum_val = (er_val <= CW_COUNT_VAL_MASK - cw_val) ? (er_val + cw_val) : CW_COUNT_VAL_MASK;
+		er->cw_count = flags | sum_val;
 	}
 #endif
 	// sort cw_list by counter (DESC order)
