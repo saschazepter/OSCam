@@ -1333,16 +1333,48 @@ typedef struct cacheex_hashtable_nodelist
 	node						ht_node;
 } CX_HT_NL;
 
-void bl_list_append(void *arg, void *data)
+struct cx_strbuf
 {
-	// Max entry length is  caid(4) + :(1) + uint_64(21) + :(1) + uint_64(21) + <li></li>(9) +  1 = 58
-	// 65 + <b></b>(7)
-	// 97 + span-style:red(32)
-	int32_t maxlen = 97 * tommy_hashlin_count(&ht_bl_cache);
+	char *buf;
+	size_t pos;
+	size_t cap;
+};
+
+static void cx_strbuf_appendf(struct cx_strbuf *sb, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void cx_strbuf_appendf(struct cx_strbuf *sb, const char *fmt, ...)
+{
+	if (!sb || !sb->buf || sb->cap == 0 || sb->pos >= sb->cap)
+	{
+		return;
+	}
+
+	size_t rem = sb->cap - sb->pos;
+	va_list ap;
+	va_start(ap, fmt);
+	int n = vsnprintf(sb->buf + sb->pos, rem, fmt, ap);
+	va_end(ap);
+
+	if (n < 0)
+	{
+		return;
+	}
+	if ((size_t)n >= rem)
+	{
+		sb->pos = sb->cap - 1;
+	}
+	else
+	{
+		sb->pos += (size_t)n;
+	}
+}
+
+static void bl_list_append(void *arg, void *data)
+{
+	struct cx_strbuf *sb = arg;
 	CX_HT_NL *entry = data;
 	uint8_t whitelisted = 0;
 
-	tommy_node* hti = tommy_hashlin_bucket(&ht_wl_cache, tommy_hash_u32(0, &entry->nodeid, sizeof(entry->nodeid)));
+	tommy_node *hti = tommy_hashlin_bucket(&ht_wl_cache, tommy_hash_u32(0, &entry->nodeid, sizeof(entry->nodeid)));
 	while (hti)
 	{
 		CX_HT_NL *obj = hti->data;
@@ -1360,49 +1392,50 @@ void bl_list_append(void *arg, void *data)
 	{
 		if (whitelisted)
 		{
-			snprintf(arg + strlen(arg), maxlen - strlen(arg), "<li><span style='color:red;'>%04X:%" PRIu64 "X:%" PRIu64 "</span></li>", entry->caid, entry->nodeid, entry->count);
+			cx_strbuf_appendf(sb, "<li><span style='color:red;'>%04X:%" PRIu64 "X:%" PRIu64 "</span></li>", entry->caid, entry->nodeid, entry->count);
 		}
 		else
 		{
-			snprintf(arg + strlen(arg), maxlen - strlen(arg), "<li>%04X:%" PRIu64 "X:%" PRIu64 "</li>", entry->caid, entry->nodeid, entry->count);
+			cx_strbuf_appendf(sb, "<li>%04X:%" PRIu64 "X:%" PRIu64 "</li>", entry->caid, entry->nodeid, entry->count);
 		}
 	}
 	else
 	{
-		snprintf(arg + strlen(arg), maxlen - strlen(arg), "<li><B>%04X:%" PRIu64 "X:%" PRIu64 "</B></li>", entry->caid, entry->nodeid, entry->count);
+		cx_strbuf_appendf(sb, "<li><B>%04X:%" PRIu64 "X:%" PRIu64 "</B></li>", entry->caid, entry->nodeid, entry->count);
 	}
 }
 
 char *mk_t_cacheex_bl_list(void)
 {
-	// Max entry length is  caid(4) + :(1) + uint_64(21) + :(1) + uint_64(21) + <li></li>(9) +  1 = 58
-	// 65 + <b></b>(7)
-	// 97 + span-style:red(32)
-	int32_t count = tommy_hashlin_count(&ht_bl_cache);
-	int32_t maxlen = 97 * count;
+	// Max entry length is caid(4) + :(1) + uint64(20) + X(1) + :(1) + uint64(20) + <li><span style='color:red;'></span></li>(41) = 88
+	size_t count = tommy_hashlin_count(&ht_bl_cache);
 	if (!count)
 		{ return ""; }
 
+	size_t maxlen = count * 97 + 1;
 	char *ret;
 	if (!cs_malloc(&ret, maxlen))
+		{ return ""; }
+
+	struct cx_strbuf sb = { .buf = ret, .pos = 0, .cap = maxlen };
+	tommy_hashlin_foreach_arg(&ht_bl_cache, bl_list_append, &sb);
+
+	if (sb.pos == 0)
+	{
+		NULLFREE(ret);
 		return "";
-
-	tommy_hashlin_foreach_arg(&ht_bl_cache, bl_list_append, ret);
-
+	}
 	return ret;
 }
 
-void auto_good_nodes_list_append(void *arg, void *data)
+static void auto_good_nodes_list_append(void *arg, void *data)
 {
-	// Max entry length is  caid(4) + :(1) + uint_64(21) + :(1) + uint_64(21) + <li></li>(9) +  1 = 58
-	// 65 if whitelisted = bold
-	// 97 + span-style:red(32)
-	int32_t maxlen = 97 * tommy_hashlin_count(&ht_agn_cache);
+	struct cx_strbuf *sb = arg;
 	AGN *entry = data;
 	uint8_t whitelisted = 0, autodetected = 0;
 
 	// ht wl
-	tommy_node* hti = tommy_hashlin_bucket(&ht_wl_cache, tommy_hash_u32(0, &entry->node_id , sizeof(entry->node_id)));
+	tommy_node *hti = tommy_hashlin_bucket(&ht_wl_cache, tommy_hash_u32(0, &entry->node_id, sizeof(entry->node_id)));
 	while (hti)
 	{
 		CX_HT_NL *obj = hti->data;
@@ -1422,7 +1455,7 @@ void auto_good_nodes_list_append(void *arg, void *data)
 	{
 		CX_HT_NL *obj = hti->data;
 
-		if (obj->caid == entry->caid && obj->nodeid == entry->node_id && obj->autodetected == 1 )
+		if (obj->caid == entry->caid && obj->nodeid == entry->node_id && obj->autodetected == 1)
 		{
 			autodetected = 1;
 			break;
@@ -1433,35 +1466,39 @@ void auto_good_nodes_list_append(void *arg, void *data)
 	if (!whitelisted)
 	{
 		if (!autodetected)
-			snprintf(arg + strlen(arg), maxlen - strlen(arg), "<li>%04X:%" PRIu64 "X:%" PRIu64 "</li>", entry->caid, entry->node_id, entry->count);
+			cx_strbuf_appendf(sb, "<li>%04X:%" PRIu64 "X:%" PRIu64 "</li>", entry->caid, entry->node_id, entry->count);
 		else
-			snprintf(arg + strlen(arg), maxlen - strlen(arg), "<li><span style='color:red;'>%04X:%" PRIu64 "X:%" PRIu64 "</span></li>", entry->caid, entry->node_id, entry->count);
+			cx_strbuf_appendf(sb, "<li><span style='color:red;'>%04X:%" PRIu64 "X:%" PRIu64 "</span></li>", entry->caid, entry->node_id, entry->count);
 	}
 	else
 	{
 		if (!autodetected)
-			snprintf(arg + strlen(arg), maxlen - strlen(arg), "<li><B>%04X:%" PRIu64 "X:%" PRIu64 "</B></li>", entry->caid, entry->node_id, entry->count);
+			cx_strbuf_appendf(sb, "<li><B>%04X:%" PRIu64 "X:%" PRIu64 "</B></li>", entry->caid, entry->node_id, entry->count);
 		else
-			snprintf(arg + strlen(arg), maxlen - strlen(arg), "<li><span style='color:red;'><B>%04X:%" PRIu64 "X:%" PRIu64 "</B></span></li>", entry->caid, entry->node_id, entry->count);
+			cx_strbuf_appendf(sb, "<li><span style='color:red;'><B>%04X:%" PRIu64 "X:%" PRIu64 "</B></span></li>", entry->caid, entry->node_id, entry->count);
 	}
 }
 
 char *mk_t_cacheex_auto_good_nodes_list(void)
 {
-	// Max entry length is  caid(4) + :(1) + uint_64(21) + :(1) + uint_64(21) + <li></li>(9) +  1 = 58
-	// 65 if whitelisted = bold
-	// 97 + span-style:red(32)
-	int32_t count = tommy_hashlin_count(&ht_agn_cache);
-	int32_t maxlen = 97 * count;
+	// Max entry length is caid(4) + :(1) + uint64(20) + X(1) + :(1) + uint64(20) + <li><span style='color:red;'><B></B></span></li>(49) = 96
+	size_t count = tommy_hashlin_count(&ht_agn_cache);
 	if (!count)
 		{ return ""; }
 
+	size_t maxlen = count * 97 + 1;
 	char *ret;
 	if (!cs_malloc(&ret, maxlen))
+		{ return ""; }
+
+	struct cx_strbuf sb = { .buf = ret, .pos = 0, .cap = maxlen };
+	tommy_hashlin_foreach_arg(&ht_agn_cache, auto_good_nodes_list_append, &sb);
+
+	if (sb.pos == 0)
+	{
+		NULLFREE(ret);
 		return "";
-
-	tommy_hashlin_foreach_arg(&ht_agn_cache, auto_good_nodes_list_append, ret);
-
+	}
 	return ret;
 }
 
@@ -1470,17 +1507,18 @@ char *mk_t_cacheex_nodes_caid_list(CX_NL_CAID *nodelist)
 	if (!nodelist || !nodelist->cxnlnum)
 		return "";
 
-	// Max entry length is  caid(4) + :(1) + uint_64 == 21 + 1
-	int32_t i, maxlen = 27 * nodelist->cxnlnum, pos = 0;
+	// Max entry length is ;(1) + caid(4) + :(1) + uint64(20) + X(1) = 27
+	size_t maxlen = (size_t)nodelist->cxnlnum * 27 + 1;
 	char *ret;
 
 	if (!cs_malloc(&ret, maxlen))
 		return "";
 
+	struct cx_strbuf sb = { .buf = ret, .pos = 0, .cap = maxlen };
 	const char *semicolon = "", *comma = "";
 	CX_NL_DATA_CAID *last = NULL;
 
-	for (i = 0; i < nodelist->cxnlnum; i++)
+	for (int32_t i = 0; i < nodelist->cxnlnum; i++)
 	{
 		CX_NL_DATA_CAID *cur = &nodelist->cxnldata[i];
 		bool change = !last || last->caid != cur->caid;
@@ -1488,16 +1526,14 @@ char *mk_t_cacheex_nodes_caid_list(CX_NL_CAID *nodelist)
 		if (change)
 		{
 			if (cur->caid)
-				pos += snprintf(ret + pos, maxlen - pos, "%s%04X:", semicolon, cur->caid);
-			else if (cur->nodeid)
-				pos += snprintf(ret + pos, maxlen - pos, "%s:%" PRIu64 "X", comma, cur->nodeid);
+				cx_strbuf_appendf(&sb, "%s%04X:", semicolon, cur->caid);
 			else
-				pos += snprintf(ret + pos, maxlen - pos, "%s", semicolon);
+				cx_strbuf_appendf(&sb, "%s", semicolon);
 
 			semicolon = ";";
 			comma = "";
 		}
-		pos += snprintf(ret + pos, maxlen - pos, "%s%" PRIu64 "X", comma, cur->nodeid);
+		cx_strbuf_appendf(&sb, "%s%" PRIu64 "X", comma, cur->nodeid);
 		comma = ",";
 		last = &nodelist->cxnldata[i];
 	}
@@ -1509,22 +1545,20 @@ char *mk_t_cacheex_nodes_list(CX_NL *nodelist)
 	if (!nodelist || !nodelist->cxnlnum)
 		return "";
 
-	// Max entry length is uint_64 == 21 +1
-	int32_t i, maxlen = 22 * nodelist->cxnlnum, pos = 0;
+	// Max entry length is ,(1) + uint64(20) + X(1) = 22
+	size_t maxlen = (size_t)nodelist->cxnlnum * 22 + 1;
 
 	char *ret;
 	if (!cs_malloc(&ret, maxlen))
 		return "";
 
+	struct cx_strbuf sb = { .buf = ret, .pos = 0, .cap = maxlen };
 	const char *comma = "";
 
-	for (i = 0; i < nodelist->cxnlnum; i++)
+	for (int32_t i = 0; i < nodelist->cxnlnum; i++)
 	{
 		CX_NL_DATA *d = &nodelist->cxnldata[i];
-		if (d->nodeid <= UINT64_MAX)
-		{
-			pos += snprintf(ret + pos, maxlen - pos, "%s%" PRIu64 "X", comma, d->nodeid);
-		}
+		cx_strbuf_appendf(&sb, "%s%" PRIu64 "X", comma, d->nodeid);
 		comma = ",";
 	}
 	return ret;

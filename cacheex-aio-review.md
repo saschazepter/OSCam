@@ -15,7 +15,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
     3. `::` / `:=` / `:\0` expansion (`memmove(&token[i+2], &token[i+1], len - i + 1)`) never checks `len + 1 < sizeof(token)`, overflowing `token[1024]` by up to ~1023 bytes on crafted input.
   - **Fix direction:** Parse into a separate bounded output buffer (checking `out_pos + 2 < sizeof(out)`), or strictly guard indices, `len`, and `sizeof(token)`.
 
-- [ ] **2. Heap buffer overflows & output corruption in CacheEX list serializers**
+- [x] **2. Heap buffer overflows & output corruption in CacheEX list serializers**
   - **Location:** `oscam-conf-mk.c:1336-1505` (`mk_t_cacheex_bl_list`, `mk_t_cacheex_auto_good_nodes_list`, `mk_t_cacheex_nodes_caid_list`)
   - **Root cause:**
     - `mk_t_cacheex_nodes_caid_list` double-prints entries when `caid == 0` (`:nodeidXnodeidX`) and adds unclamped `snprintf()` return values to `pos`; once `pos > maxlen`, `maxlen - pos` wraps to a huge `size_t` and writes past the heap buffer.
