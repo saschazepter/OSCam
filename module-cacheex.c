@@ -588,20 +588,20 @@ void cacheex_clear_account_stats(struct s_auth *account)
 	account->cwcacheexgot = 0;
 	account->cwcacheexpush = 0;
 	account->cwcacheexhit = 0;
-#ifdef CS_CACHEEX_AIO
-	account->cwcacheexgotlg = 0;
-	account->cwcacheexpushlg = 0;
-	account->cwcacheexgotlg_first = 0;
-	account->cwcacheexgot_first = 0;
 	account->cwcacheexerrcw = 0;
 	account->cwcacheexerr = 0;
 	account->cwc_info = 0;
-	account->cwcacheexerr_lowentropy = 0;
 	account->cwcacheexerr_chksum = 0;
 	account->cwcacheexerr_nullcw = 0;
 	account->cwcacheexerr_oddeven = 0;
 	account->cwcacheexerr_badhalf = 0;
 	account->cwcacheexerr_fakecwfile = 0;
+#ifdef CS_CACHEEX_AIO
+	account->cwcacheexgotlg = 0;
+	account->cwcacheexpushlg = 0;
+	account->cwcacheexgotlg_first = 0;
+	account->cwcacheexgot_first = 0;
+	account->cwcacheexerr_lowentropy = 0;
 #endif
 }
 
@@ -610,20 +610,20 @@ void cacheex_clear_client_stats(struct s_client *client)
 	client->cwcacheexgot = 0;
 	client->cwcacheexpush = 0;
 	client->cwcacheexhit = 0;
-#ifdef CS_CACHEEX_AIO
-	client->cwcacheexgotlg = 0;
-	client->cwcacheexpushlg = 0;
-	client->cwcacheexgotlg_first = 0;
-	client->cwcacheexgot_first = 0;
 	client->cwcacheexerrcw = 0;
 	client->cwcacheexerr = 0;
 	client->cwc_info = 0;
-	client->cwcacheexerr_lowentropy = 0;
 	client->cwcacheexerr_chksum = 0;
 	client->cwcacheexerr_nullcw = 0;
 	client->cwcacheexerr_oddeven = 0;
 	client->cwcacheexerr_badhalf = 0;
 	client->cwcacheexerr_fakecwfile = 0;
+#ifdef CS_CACHEEX_AIO
+	client->cwcacheexgotlg = 0;
+	client->cwcacheexpushlg = 0;
+	client->cwcacheexgotlg_first = 0;
+	client->cwcacheexgot_first = 0;
+	client->cwcacheexerr_lowentropy = 0;
 #endif
 }
 
@@ -633,12 +633,17 @@ int32_t cacheex_add_stats(struct s_client *cl, uint16_t caid, uint16_t srvid, ui
 #endif
 )
 {
-	if(
-		!cfg.cacheex_enable_stats
+	bool stats_enabled = (cfg.cacheex_enable_stats != 0);
 #ifdef CS_CACHEEX_AIO
-		&& ((cl->typ == 'p' && cl->reader && !cl->reader->cacheex.enable_stats) || (cl->typ == 'c' && cl->account && !cl->account->cacheex.enable_stats))
+	if (!stats_enabled && cl)
+	{
+		if (cl->typ == 'p' && cl->reader && cl->reader->cacheex.enable_stats)
+			{ stats_enabled = true; }
+		else if (cl->typ == 'c' && cl->account && cl->account->cacheex.enable_stats)
+			{ stats_enabled = true; }
+	}
 #endif
-	)
+	if (!stats_enabled)
 		{ return -1; }
 
 	// create list if doesn't exist

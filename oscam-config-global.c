@@ -1761,14 +1761,22 @@ void config_free(void)
 	caidvaluetab_clear(&cfg.cacheex_mode1_delay_tab);
 #ifdef CS_CACHEEX_AIO
 	caidvaluetab_clear(&cfg.cacheex_nopushafter_tab);
+	caidvaluetab_clear(&cfg.cacheex_maxhop_per_caid);
+	caidvaluetab_clear(&cfg.cacheex_maxhop_lg_per_caid);
 	caidtab_clear(&cfg.cacheex_localgenerated_only_caidtab);
 	caidtab_clear(&cfg.cacheex_localgenerated_only_in_caidtab);
 	ftab_clear(&cfg.cacheex_lg_only_tab);
 	ftab_clear(&cfg.cacheex_lg_only_in_tab);
 	cecspvaluetab_clear(&cfg.cacheex_filter_caidtab);
 	cecspvaluetab_clear(&cfg.cacheex_filter_caidtab_aio);
+	cacheex_nodelist_clear(&cfg.cacheex_block_nodes_list);
+	cacheex_nodelist_clear(&cfg.cacheex_wl_nodes_list);
+	cacheex_nodelist_caid_clear(&cfg.cacheex_wl_nodes_caid_list);
+	cacheex_nodelist_caid_clear(&cfg.cacheex_bl_nodes_caid_list);
 #endif
 	cecspvaluetab_clear(&cfg.cacheex_wait_timetab);
+	cecspvaluetab_clear(&cfg.csp.filter_caidtab);
+	cwcheckvaluetab_clear(&cfg.cacheex_cwcheck_tab);
 #endif
 #ifdef CW_CYCLE_CHECK
 	caidtab_clear(&cfg.cwcycle_check_caidtab);

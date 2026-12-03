@@ -383,10 +383,8 @@ static inline uint32_t fakecw_bucket_index(const uint8_t *cw)
 #define WIKI_URL				"https://git.streamboard.info/common/oscam/-/wikis"
 #define BOARD_URL				"https://board.streamboard.tv"
 #ifndef CS_VERSION
-#define CS_VERSION				"2.26.12-12012"
+#define CS_VERSION				"2.26.12-12012-teminvictus"
 #endif
-#undef CS_VERSION
-#define CS_VERSION				"12012-teminvictus"
 #ifndef CS_GIT_COMMIT
 #define CS_GIT_COMMIT			"a2b4c6d8"
 #endif

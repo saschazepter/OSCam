@@ -165,7 +165,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - Table/HTML errors: `status_cacheexaioinfo.html:11-17` (15 cols in 13-col table), `cacheexaio/cacheex.html:31` (`COLSPAN="26"` for 25 cols), `userconfigaio.html:68-69` (`3+10` instead of `2+11`; line 88 unescaped `&`), `readerconfig_cacheexaiobit.html:11` & `user_edit_cacheexaiobit.html:11` (missing `</TD>`).
   - `webif/include/jscript.js:4-11`: `sortUL('#cacheexagnodelist')` moves `<li>` out of `<ul>` into `<td>`.
 
-- [ ] **29. Float parsing, debug log, lock init, stats & shutdown cleanup**
+- [x] **29. Float parsing, debug log, lock init, stats & shutdown cleanup**
   - `oscam-conf.c:9, 32-68`: `strToFloatVal()` accepts `"nan"`/`"inf"`/`"1e100"`, silently returns `0.0f` for `"abc"` instead of `defaultvalue` (needs `endptr`, `isfinite`, range check, and `<locale.h>`).
   - `oscam-config.c:1217-1219`: `chk_global_whitelist()` logs `"mapped NEW to NEW"` because the log moved after overwriting `er->caid`/`er->prid`.
   - `oscam-cache.c:168-216`: `init_cache()` overwrites earlier `cache_init_done = 0` failures with `1`.

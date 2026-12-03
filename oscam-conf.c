@@ -6,7 +6,9 @@
 #include "oscam-files.h"
 #include "oscam-garbage.h"
 #include "oscam-string.h"
-#include "locale.h"
+#include <float.h>
+#include <locale.h>
+#include <math.h>
 
 #define CONFVARWIDTH 30
 
@@ -28,43 +30,44 @@ uint32_t strToUIntVal(char *value, uint32_t defaultvalue)
 	return (errno == 0) ? i : defaultvalue;
 }
 
-/* Returns the default value if string length is zero, otherwise strtod is called*/
+/* Returns the default value if string is empty, invalid, non-finite, or out of float range */
 float strToFloatVal(char *value, float defaultvalue)
 {
-	if (cs_strlen(value) == 0) { return defaultvalue; }
+	if (!value || cs_strlen(value) == 0) { return defaultvalue; }
 
-	struct lconv * lc;
-	lc = localeconv();
+	struct lconv *lc = localeconv();
+	char search_decpoint = ',';
+	char replace_decpoint = '.';
 
-	// replace ,/. with ./, => http_locale
-	char *search_decpoint;
-	char *replace_decpoint;
-
-	if (!memcmp(lc->decimal_point, ",", 1))
+	if (lc && lc->decimal_point && lc->decimal_point[0] == ',')
 	{
-		search_decpoint = ".";
-		replace_decpoint = ",";
-	}
-	else
-	{
-		search_decpoint = ",";
-		replace_decpoint = ".";
+		search_decpoint = '.';
+		replace_decpoint = ',';
 	}
 
 	char *normalized = cs_strdup(value);
-	if(!normalized)
+	if (!normalized)
 		{ return defaultvalue; }
 
-	char *ptr = normalized;
-	ptr = strstr(ptr, search_decpoint);
+	char *ptr = strchr(normalized, search_decpoint);
+	if (ptr)
+		{ *ptr = replace_decpoint; }
 
-	if(ptr)
-		{ *ptr = replace_decpoint[0]; }
-
+	char *endptr = NULL;
 	errno = 0; // errno should be set to 0 immediately before calling strtod
-	double i = strtod(normalized, NULL);
+	double d = strtod(normalized, &endptr);
+	if (endptr)
+	{
+		while (*endptr && isspace((unsigned char)*endptr))
+		{
+			endptr++;
+		}
+	}
+	bool valid = (endptr && endptr != normalized && *endptr == '\0'
+		&& errno != ERANGE && isfinite(d)
+		&& d >= -(double)FLT_MAX && d <= (double)FLT_MAX);
 	NULLFREE(normalized);
-	return (errno == 0) ? (float)i : defaultvalue;
+	return valid ? (float)d : defaultvalue;
 }
 
 /* Replacement of fprintf which adds necessary whitespace to fill up the varname to a fixed width.

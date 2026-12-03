@@ -1034,12 +1034,16 @@ install (FILES ${man5_files} DESTINATION share/man/man5 COMPONENT doc)
 #----------------------- we can use CPack to build pacakges --------------------------
 
 # get version from source file
-string (REGEX REPLACE ".*\"\(.*\)\".*" "\\1" CS_VERSION ${CS_VERSION})
-string (REGEX REPLACE "\(.*\)\\..*\\..*" "\\1" CPACK_PACKAGE_VERSION_MAJOR ${CS_VERSION})
-string (REGEX REPLACE ".*\\.\(.*\)\\..*" "\\1" CPACK_PACKAGE_VERSION_MINOR ${CS_VERSION})
-string (REGEX REPLACE ".*\\..*\\.\(.*\)" "\\1" CPACK_PACKAGE_VERSION_PATCH ${CS_VERSION})
-set (CPACK_PACKAGE_VERSION
-	 "${CPACK_PACKAGE_VERSION_MAJOR}.${CPACK_PACKAGE_VERSION_MINOR}.${CPACK_PACKAGE_VERSION_PATCH}")
+string (REGEX REPLACE ".*\"(.*)\".*" "\\1" CS_VERSION "${CS_VERSION}")
+if (CS_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.(.+)$")
+	set (CPACK_PACKAGE_VERSION_MAJOR "${CMAKE_MATCH_1}")
+	set (CPACK_PACKAGE_VERSION_MINOR "${CMAKE_MATCH_2}")
+	set (CPACK_PACKAGE_VERSION_PATCH "${CMAKE_MATCH_3}")
+	set (CPACK_PACKAGE_VERSION
+		 "${CPACK_PACKAGE_VERSION_MAJOR}.${CPACK_PACKAGE_VERSION_MINOR}.${CPACK_PACKAGE_VERSION_PATCH}")
+else ()
+	set (CPACK_PACKAGE_VERSION "${CS_VERSION}")
+endif ()
 
 # compute my filename
 set (CPACK_PACKAGE_FILE_NAME

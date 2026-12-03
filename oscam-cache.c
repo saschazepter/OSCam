@@ -169,55 +169,41 @@ void init_cw_cache(void)
 
 void init_cache(void)
 {
+	int8_t ok = 1;
 	init_hash_table(&ht_cache, &ll_cache);
-	if (pthread_rwlock_init(&cache_lock,NULL) != 0)
-		{ cs_log("Error creating lock cache_lock!"); }
-	else
-		{ cache_init_done = 1; }
+	if (pthread_rwlock_init(&cache_lock, NULL) != 0)
+	{
+		cs_log("Error creating lock cache_lock!");
+		ok = 0;
+	}
 
 #ifdef CS_CACHEEX_AIO
 	init_hash_table_matcher(&ht_cps_cache);
-	if (pthread_rwlock_init(&cps_cache_lock,NULL) != 0)
+	if (pthread_rwlock_init(&cps_cache_lock, NULL) != 0)
 	{
 		cs_log("Error creating lock cps_cache_lock!");
-		cache_init_done = 0;
-	}
-	else
-	{
-		cache_init_done = 1;
+		ok = 0;
 	}
 
 	tommy_hashlin_init(&ht_bl_cache);
-	if (pthread_rwlock_init(&bl_cache_lock,NULL) != 0)
+	if (pthread_rwlock_init(&bl_cache_lock, NULL) != 0)
 	{
 		cs_log("Error creating lock bl_cache_lock!");
-		cache_init_done = 0;
-	}
-	else
-	{
-		cache_init_done = 1;
+		ok = 0;
 	}
 
 	tommy_hashlin_init(&ht_wl_cache);
-	if (pthread_rwlock_init(&wl_cache_lock,NULL) != 0)
+	if (pthread_rwlock_init(&wl_cache_lock, NULL) != 0)
 	{
 		cs_log("Error creating lock wl_cache_lock!");
-		cache_init_done = 0;
-	}
-	else
-	{
-		cache_init_done = 1;
+		ok = 0;
 	}
 
 	tommy_hashlin_init(&ht_agn_cache);
-	if (pthread_rwlock_init(&agn_cache_lock,NULL) != 0)
+	if (pthread_rwlock_init(&agn_cache_lock, NULL) != 0)
 	{
 		cs_log("Error creating lock agn_cache_lock!");
-		cache_init_done = 0;
-	}
-	else
-	{
-		cache_init_done = 1;
+		ok = 0;
 	}
 
 	if (!cfg.ll_cacheex_blocklist)
@@ -233,6 +219,7 @@ void init_cache(void)
 		cfg.ll_cacheex_wl_nodes_caid = ll_create("ll_cacheex_wl_nodes_caid");
 	}
 #endif
+	cache_init_done = ok;
 }
 
 void free_cache(void)
@@ -242,21 +229,37 @@ void free_cache(void)
 	cw_cache_cleanup(true);
 	ecm_cache_cleanup(true);
 
-	// ht agn/bl/wl clean:
+	// ht cps/agn/bl/wl clean:
+	tommy_hashlin_foreach(&ht_cps_cache, free);
 	tommy_hashlin_foreach(&ht_agn_cache, free);
 	tommy_hashlin_foreach(&ht_bl_cache, free);
 	tommy_hashlin_foreach(&ht_wl_cache, free);
 
 	cw_cache_init_done = 0;
 	deinitialize_hash_table(&ht_cw_cache);
+	deinitialize_hash_table(&ht_cps_cache);
 	tommy_hashlin_done(&ht_agn_cache);
 	tommy_hashlin_done(&ht_bl_cache);
 	tommy_hashlin_done(&ht_wl_cache);
 
 	pthread_rwlock_destroy(&cw_cache_lock);
+	pthread_rwlock_destroy(&cps_cache_lock);
 	pthread_rwlock_destroy(&agn_cache_lock);
 	pthread_rwlock_destroy(&bl_cache_lock);
 	pthread_rwlock_destroy(&wl_cache_lock);
+
+	ll_destroy_free_data(&cfg.ll_cacheex_blocklist);
+	ll_destroy_free_data(&cfg.ll_cacheex_whitelist);
+	ll_destroy_free_data(&cfg.ll_cacheex_wl_nodes_caid);
+
+	struct s_cache_matcher *cm = cfg.cache_matcher;
+	cfg.cache_matcher = NULL;
+	while (cm)
+	{
+		struct s_cache_matcher *next = cm->next;
+		NULLFREE(cm);
+		cm = next;
+	}
 #endif
 	cache_init_done = 0;
 	deinitialize_hash_table(&ht_cache);
