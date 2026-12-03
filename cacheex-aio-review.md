@@ -159,7 +159,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - **Location:** `oscam-emm-cache.c:31-44`
   - **Root cause:** When `emmlogdir` is unset, switched from `get_config_filename()` to `get_tmp_dir_filename()`, losing persistence across reboots on `tmpfs` and diverging from `oscam-emm.c`.
 
-- [ ] **28. WebIF CacheEX stats bugs, HTML/table mismatches & non-AIO UI leaks**
+- [x] **28. WebIF CacheEX stats bugs, HTML/table mismatches & non-AIO UI leaks**
   - `module-webif.c:8889-9063`: `REL_PUSH` uses `cwcacheexpushlg` instead of `cwcacheexpush` (lines 8910, 8991); `GOT_FIRST_REL` divides by zero when `cwcacheexgot == 0` (lines 8924, 8998, 9062); `<span style='color:red;'>` pollutes JSON API `"node"` (lines 8891, 8972); CSP loop leaves `REL_*` stale; `first_client` dereferenced unchecked.
   - `webif/config/global.html:79-99` & `webif/cacheex/cacheex.html:19`: render AIO-only inputs/actions in non-AIO builds.
   - Table/HTML errors: `status_cacheexaioinfo.html:11-17` (15 cols in 13-col table), `cacheexaio/cacheex.html:31` (`COLSPAN="26"` for 25 cols), `userconfigaio.html:68-69` (`3+10` instead of `2+11`; line 88 unescaped `&`), `readerconfig_cacheexaiobit.html:11` & `user_edit_cacheexaiobit.html:11` (missing `</TD>`).

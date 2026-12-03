@@ -2,12 +2,16 @@ var oReloadTimer = null;
 var oCounterTimer = null;
 
 function sortUL(selector) {
-	var $ul = $(selector);
-	$ul.find('li').sort(function (a, b) {
-		var upA = parseInt($(a).text().substr($(a).text().lastIndexOf(":")+1, $(a).text().length));
-		var upB = parseInt($(b).text().substr($(b).text().lastIndexOf(":")+1, $(b).text().length));
+	var $container = $(selector);
+	var $ul = $container.is('ul') ? $container : $container.find('ul').first();
+	if (!$ul.length) {
+		return;
+	}
+	$ul.children('li').sort(function (a, b) {
+		var upA = parseInt($(a).text().substr($(a).text().lastIndexOf(":")+1), 10);
+		var upB = parseInt($(b).text().substr($(b).text().lastIndexOf(":")+1), 10);
 		return (upA > upB) ? -1 : (upA < upB) ? 1 : 0;
-	}).appendTo(selector);
+	}).appendTo($ul);
 };
 
 function reloadDocument() {

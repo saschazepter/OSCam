@@ -8857,6 +8857,12 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 	const char *cacheex_name_link_tpl = NULL;
 	tpl_addVar(vars, TPLADD, "CLIENTDESCRIPTION", "");
 
+#ifdef CS_CACHEEX_AIO
+	int32_t fc_got = first_client ? first_client->cwcacheexgot : 0;
+	int32_t fc_gotlg = first_client ? first_client->cwcacheexgotlg : 0;
+	int32_t fc_push = first_client ? first_client->cwcacheexpush : 0;
+	int32_t fc_pushlg = first_client ? first_client->cwcacheexpushlg : 0;
+#endif
 	for(cl = first_client; cl ; cl = cl->next)
 	{
 #ifdef CS_CACHEEX_AIO
@@ -8906,7 +8912,7 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 			else
 				{ tpl_addVar(vars, TPLADD, "IP", ""); }
 #ifdef CS_CACHEEX_AIO
-			if (cacheex_nodeid_change_detected(cl))
+			if (!apicall && cacheex_nodeid_change_detected(cl))
 			{
 				tpl_printf(vars, TPLADD, "NODE", "<span style='color:red;'>%" PRIu64 "X</span>", get_cacheex_node(cl));
 			}
@@ -8925,10 +8931,10 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 			tpl_printf(vars, TPLADD, "ERR", "%d", cl->account->cwcacheexerr);
 			tpl_printf(vars, TPLADD, "ERRCW", "%d", cl->account->cwcacheexerrcw);
 #ifdef CS_CACHEEX_AIO
-			tpl_printf(vars, TPLADD, "REL_GOT", "%.2f", (cl->account->cwcacheexgot ? cl->account->cwcacheexgot : 0) * 100.00 / (first_client->cwcacheexgot ? first_client->cwcacheexgot : 1));
-			tpl_printf(vars, TPLADD, "REL_GOTLG", "%.2f", (cl->account->cwcacheexgotlg ? cl->account->cwcacheexgotlg : 0) * 100.00 / (first_client->cwcacheexgotlg ? first_client->cwcacheexgotlg : 1));
-			tpl_printf(vars, TPLADD, "REL_PUSH", "%.2f", (cl->account->cwcacheexpushlg ? cl->account->cwcacheexpushlg : 0) * 100.00 / (first_client->cwcacheexpush ? first_client->cwcacheexpush : 1));
-			tpl_printf(vars, TPLADD, "REL_PUSHLG", "%.2f", (cl->account->cwcacheexpushlg ? cl->account->cwcacheexpushlg : 0) * 100.00 / (first_client->cwcacheexpushlg ? first_client->cwcacheexpushlg : 1));
+			tpl_printf(vars, TPLADD, "REL_GOT", "%.2f", (cl->account->cwcacheexgot ? cl->account->cwcacheexgot : 0) * 100.00 / (fc_got ? fc_got : 1));
+			tpl_printf(vars, TPLADD, "REL_GOTLG", "%.2f", (cl->account->cwcacheexgotlg ? cl->account->cwcacheexgotlg : 0) * 100.00 / (fc_gotlg ? fc_gotlg : 1));
+			tpl_printf(vars, TPLADD, "REL_PUSH", "%.2f", (cl->account->cwcacheexpush ? cl->account->cwcacheexpush : 0) * 100.00 / (fc_push ? fc_push : 1));
+			tpl_printf(vars, TPLADD, "REL_PUSHLG", "%.2f", (cl->account->cwcacheexpushlg ? cl->account->cwcacheexpushlg : 0) * 100.00 / (fc_pushlg ? fc_pushlg : 1));
 			tpl_printf(vars, TPLADD, "GOTLG", PRINTF_LOCAL_D, cl->account->cwcacheexgotlg);
 			tpl_printf(vars, TPLADD, "PUSHLG", PRINTF_LOCAL_D, cl->account->cwcacheexpushlg);
 			tpl_printf(vars, TPLADD, "REL_CACHEXHITGOT", "%.2f", (cl->account->cwcacheexhit ? cl->account->cwcacheexhit : 0) * 100.00 / (cl->account->cwcacheexgot ? cl->account->cwcacheexgot : 1));
@@ -8941,7 +8947,7 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 			tpl_printf(vars, TPLADD, "GOTLG_FIRST", PRINTF_LOCAL_D, cl->account->cwcacheexgotlg_first);
 			tpl_printf(vars, TPLADD, "GOT_FIRST", PRINTF_LOCAL_D, cl->account->cwcacheexgot_first);
 			tpl_printf(vars, TPLADD, "GOT_FIRST_SUM", PRINTF_LOCAL_D, (cl->account->cwcacheexgot_first + cl->account->cwcacheexgotlg_first));
-			tpl_printf(vars, TPLADD, "GOT_FIRST_REL", "%.2f", (cl->account->cwcacheexgot_first + cl->account->cwcacheexgotlg_first) ? ((cl->account->cwcacheexgot_first + cl->account->cwcacheexgotlg_first) * 100.00  / cl->account->cwcacheexgot) : 0);
+			tpl_printf(vars, TPLADD, "GOT_FIRST_REL", "%.2f", cl->account->cwcacheexgot ? ((cl->account->cwcacheexgot_first + cl->account->cwcacheexgotlg_first) * 100.00 / cl->account->cwcacheexgot) : 0.0);
 #endif
 			tpl_addVar(vars, TPLADD, "DIRECTIONIMG", (cl->account->cacheex.mode == 3) ? getting : pushing);
 			rowvariable = "TABLECLIENTROWS";
@@ -8987,7 +8993,7 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 			else
 				{ tpl_addVar(vars, TPLADD, "IP", ""); }
 #ifdef CS_CACHEEX_AIO
-			if (cacheex_nodeid_change_detected(cl))
+			if (!apicall && cacheex_nodeid_change_detected(cl))
 			{
 				tpl_printf(vars, TPLADD, "NODE", "<span style='color:red;'>%" PRIu64 "X</span>", get_cacheex_node(cl));
 			}
@@ -9006,16 +9012,16 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 			tpl_printf(vars, TPLADD, "ERR", "%d", cl->cwcacheexerr);
 			tpl_printf(vars, TPLADD, "ERRCW", "%d", cl->cwcacheexerrcw);
 #ifdef CS_CACHEEX_AIO
-			tpl_printf(vars, TPLADD, "REL_GOT", "%.2f", (cl->cwcacheexgot ? cl->cwcacheexgot : 0) * 100.00 / (first_client->cwcacheexgot ? first_client->cwcacheexgot : 1));
-			tpl_printf(vars, TPLADD, "REL_GOTLG", "%.2f", (cl->cwcacheexgotlg ? cl->cwcacheexgotlg : 0) * 100.00 / (first_client->cwcacheexgotlg ? first_client->cwcacheexgotlg : 1));
-			tpl_printf(vars, TPLADD, "REL_PUSH", "%.2f", (cl->cwcacheexpushlg ? cl->cwcacheexpushlg : 0) * 100.00 / (first_client->cwcacheexpush ? first_client->cwcacheexpush : 1));
-			tpl_printf(vars, TPLADD, "REL_PUSHLG", "%.2f", (cl->cwcacheexpushlg ? cl->cwcacheexpushlg : 0) * 100.00 / (first_client->cwcacheexpushlg ? first_client->cwcacheexpushlg : 1));
+			tpl_printf(vars, TPLADD, "REL_GOT", "%.2f", (cl->cwcacheexgot ? cl->cwcacheexgot : 0) * 100.00 / (fc_got ? fc_got : 1));
+			tpl_printf(vars, TPLADD, "REL_GOTLG", "%.2f", (cl->cwcacheexgotlg ? cl->cwcacheexgotlg : 0) * 100.00 / (fc_gotlg ? fc_gotlg : 1));
+			tpl_printf(vars, TPLADD, "REL_PUSH", "%.2f", (cl->cwcacheexpush ? cl->cwcacheexpush : 0) * 100.00 / (fc_push ? fc_push : 1));
+			tpl_printf(vars, TPLADD, "REL_PUSHLG", "%.2f", (cl->cwcacheexpushlg ? cl->cwcacheexpushlg : 0) * 100.00 / (fc_pushlg ? fc_pushlg : 1));
 			tpl_printf(vars, TPLADD, "GOTLG", PRINTF_LOCAL_D, cl->cwcacheexgotlg);
 			tpl_printf(vars, TPLADD, "PUSHLG", PRINTF_LOCAL_D, cl->cwcacheexpushlg);
 			tpl_printf(vars, TPLADD, "GOTLG_FIRST", "%d", cl->cwcacheexgotlg_first);
 			tpl_printf(vars, TPLADD, "GOT_FIRST", "%d", cl->cwcacheexgot_first);
 			tpl_printf(vars, TPLADD, "GOT_FIRST_SUM", PRINTF_LOCAL_D, (cl->cwcacheexgot_first + cl->cwcacheexgotlg_first));
-			tpl_printf(vars, TPLADD, "GOT_FIRST_REL", "%.2f", (cl->cwcacheexgot_first + cl->cwcacheexgotlg_first) ? ((cl->cwcacheexgot_first + cl->cwcacheexgotlg_first) * 100.00  / cl->cwcacheexgot) : 0);
+			tpl_printf(vars, TPLADD, "GOT_FIRST_REL", "%.2f", cl->cwcacheexgot ? ((cl->cwcacheexgot_first + cl->cwcacheexgotlg_first) * 100.00 / cl->cwcacheexgot) : 0.0);
 			tpl_printf(vars, TPLADD, "REL_CACHEXHITGOT", "%.2f", (cl->cwcacheexhit ? cl->cwcacheexhit : 0) * 100.00 / (cl->cwcacheexgot ? cl->cwcacheexgot : 1));
 			tpl_printf(vars, TPLADD, "ERR_BADHALF", PRINTF_LOCAL_D, cl->cwcacheexerr_badhalf);
 			tpl_printf(vars, TPLADD, "ERR_CHKSUM", PRINTF_LOCAL_D, cl->cwcacheexerr_chksum);
@@ -9067,6 +9073,10 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 			tpl_printf(vars, TPLADD, "ERR", "%d", cl->cwcacheexerr);
 			tpl_printf(vars, TPLADD, "ERRCW", "%d", cl->cwcacheexerrcw);
 #ifdef CS_CACHEEX_AIO
+			tpl_printf(vars, TPLADD, "REL_GOT", "%.2f", (cl->cwcacheexgot ? cl->cwcacheexgot : 0) * 100.00 / (fc_got ? fc_got : 1));
+			tpl_printf(vars, TPLADD, "REL_GOTLG", "%.2f", (cl->cwcacheexgotlg ? cl->cwcacheexgotlg : 0) * 100.00 / (fc_gotlg ? fc_gotlg : 1));
+			tpl_printf(vars, TPLADD, "REL_PUSH", "%.2f", (cl->cwcacheexpush ? cl->cwcacheexpush : 0) * 100.00 / (fc_push ? fc_push : 1));
+			tpl_printf(vars, TPLADD, "REL_PUSHLG", "%.2f", (cl->cwcacheexpushlg ? cl->cwcacheexpushlg : 0) * 100.00 / (fc_pushlg ? fc_pushlg : 1));
 			tpl_printf(vars, TPLADD, "GOTLG", "%d", cl->cwcacheexgotlg);
 			tpl_printf(vars, TPLADD, "PUSHLG", "%d", cl->cwcacheexpushlg);
 			tpl_printf(vars, TPLADD, "REL_CACHEXHITGOT", "%.2f", (cl->cwcacheexhit ? cl->cwcacheexhit : 0) * 100.00 / (cl->cwcacheexgot ? cl->cwcacheexgot : 1));
@@ -9079,7 +9089,7 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 			tpl_printf(vars, TPLADD, "GOTLG_FIRST", "%d", cl->cwcacheexgotlg_first);
 			tpl_printf(vars, TPLADD, "GOT_FIRST", "%d", cl->cwcacheexgot_first);
 			tpl_printf(vars, TPLADD, "GOT_FIRST_SUM", PRINTF_LOCAL_D, (cl->cwcacheexgot_first + cl->cwcacheexgotlg_first));
-			tpl_printf(vars, TPLADD, "GOT_FIRST_REL", "%.2f", (cl->cwcacheexgot_first + cl->cwcacheexgotlg_first) ? ((cl->cwcacheexgot_first + cl->cwcacheexgotlg_first) * 100.00  / cl->cwcacheexgot) : 0);
+			tpl_printf(vars, TPLADD, "GOT_FIRST_REL", "%.2f", cl->cwcacheexgot ? ((cl->cwcacheexgot_first + cl->cwcacheexgotlg_first) * 100.00 / cl->cwcacheexgot) : 0.0);
 #endif
 			tpl_addVar(vars, TPLADD, "DIRECTIONIMG", getting);
 			rowvariable = "TABLECLIENTROWS";
