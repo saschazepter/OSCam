@@ -155,7 +155,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - **Location:** `module-dvbapi.c:2231, 7555-7617, 7702-7763`, `module-dvbapi-chancache.c:128, 168`
   - **Root cause:** `dvbapi_parse_cat` still checks `== 1` instead of `> 0` (EMM filters starve ECM filters); mode 3 leaves filter running after `E_NOTFOUND` while setting `checked = 4`/`pidindex = -1`, permanently dropping subsequent `E_FOUND` CWs; modes 2/3 re-run locked filter/PID scan and log on every CW on multi-PID channels.
 
-- [ ] **27. Default `oscam.emmcache` / `oscam.emmstat` path moved to `/tmp/.oscam`**
+- [x] **27. Default `oscam.emmcache` / `oscam.emmstat` path moved to `/tmp/.oscam`**
   - **Location:** `oscam-emm-cache.c:31-44`
   - **Root cause:** When `emmlogdir` is unset, switched from `get_config_filename()` to `get_tmp_dir_filename()`, losing persistence across reboots on `tmpfs` and diverging from `oscam-emm.c`.
 

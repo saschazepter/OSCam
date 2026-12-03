@@ -32,7 +32,7 @@ static char *get_emmcache_filename(char *dest, size_t destlen, const char *filen
 {
 	if(!cfg.emmlogdir || !cfg.emmlogdir[0])
 	{
-		get_tmp_dir_filename(dest, destlen, filename);
+		get_config_filename(dest, destlen, filename);
 	}
 	else
 	{
