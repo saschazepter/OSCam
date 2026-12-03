@@ -199,6 +199,6 @@ Items are prioritized by severity and formatted as a checklist for incremental f
 
 ## Pre-existing on `master` (Unrelated to this Branch)
 
-- [ ] **Config table type mismatches (`./devtools/check_config_tables.sh`)**
+- [x] **Config table type mismatches (`./devtools/check_config_tables.sh`)**
   - `oscam-config-global.c:1033` vs `globals.h:2671`: `waittime_block_time` is `DEF_OPT_INT32` for a `uint16_t` field (4-byte `memcpy` overwrites adjacent `cfg.csp` on 32-bit targets / padding on 64-bit).
   - `oscam-config-global.c:688` vs `globals.h:2342`: `cacheex_srcname_webif` is `DEF_OPT_INT8` for a `uint8_t` field.

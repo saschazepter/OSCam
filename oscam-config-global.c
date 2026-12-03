@@ -715,7 +715,7 @@ static const struct config_list global_opts[] =
 	DEF_OPT_UINT8("dropbadcws"            		   , OFS(dropbadcws)                    , 0),
 	DEF_OPT_UINT8("ecm_hdr_whitelist_global"       , OFS(ecm_hdr_whitelist_global)      , 0),
 	DEF_OPT_FUNC("ecm_hdr_whitelist"               , 0                                  , ecmheaderwhitelist_fn),
-	DEF_OPT_INT8("cacheex_srcname_webif"           , OFS(cacheex_srcname_webif)         , 0),
+	DEF_OPT_UINT8("cacheex_srcname_webif"          , OFS(cacheex_srcname_webif)         , 0),
 #endif
 	DEF_LAST_OPT
 };
