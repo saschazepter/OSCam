@@ -9,15 +9,17 @@ Global variant of the reader option dropbadcws. When enabled (set to 1), OSCam r
 
 Important notes:
     - The normal CacheEX push checksum check always drops CWs with a broken checksum when checksum testing is active. This does not depend on dropbadcws.
-    - dropbadcws mainly controls what happens in the additional "Probably got bad CW" checks, for example CacheEX reader pushes where a CW looks like a bad 64-bit/NDS CW, and normal reader answers with wrong CW checksums.
+    - dropbadcws mainly controls what happens in the additional "Probably got bad CW" checks, for example CacheEX reader/user pushes where a CW looks like a bad 64-bit/NDS CW, and normal reader answers with wrong CW checksums.
     - CW cyclecheck normally lets lg-flagged/localgenerated CWs pass even when the cycle result is bad. With dropbadcws enabled globally, or enabled on the answering reader, these lg-flagged bad-cycle CWs are rejected too.
     - The global option is also used for bad-cycle CWs from the internal cache, where no reader-specific dropbadcws option is available.
-    - If disabled (set to 0, default), these suspicious CWs are logged but not rejected by this option. In the normal reader path OSCam may repair checksum bytes when possible; CacheEX reader pushes are logged and continue through the CacheEX path.
+    - If disabled (set to 0, default), these suspicious CWs are logged but not rejected by this option. In the normal reader path OSCam may repair checksum bytes when possible; CacheEX reader/user pushes are logged and continue through the CacheEX path.
     - The global option is also honored together with per-reader dropbadcws; if either the reader option or this global option is enabled, the affected bad CW is dropped.
 
 Debug level 512 (CACHEEX): 
     - Probably got pushed bad CW from cacheex reader: [READER_LABEL], caid [CAID], srvid [SRVID], lg: [LG_FLAG], hop: [HOP_COUNT], src-nodeid [NODE_ID]X [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
     - Probably got pushed bad CW from cacheex reader: [READER_LABEL], caid [CAID], srvid [SRVID] - dropping CW, lg: [LG_FLAG], hop: [HOP_COUNT], src-nodeid [NODE_ID]X [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
+    - Probably got pushed bad CW from cacheex user: [USER], caid [CAID], srvid [SRVID], lg: [LG_FLAG], hop: [HOP_COUNT], src-nodeid [NODE_ID]X
+    - Probably got pushed bad CW from cacheex user: [USER], caid [CAID], srvid [SRVID] - dropping CW, lg: [LG_FLAG], hop: [HOP_COUNT], src-nodeid [NODE_ID]X [CAID]@[PROVID] [ECM_LENGTH]/[SRVID]/[PID]/[PROTOCOL] CW:[CW_HEX] HOP:[HOP_COUNT]
 
 Normal log:
     - Probably got bad CW from reader: [READER_LABEL], caid [CAID], srvid [SRVID] ([ECM_MD5]) - dropping CW, lg: [LG_FLAG]
@@ -353,7 +355,7 @@ WEBINTERFACE OPTION:
 
 enablecrccws enables "only-for" mode for CW checksum testing. In this mode, the normal CW checksum test is applied to CAID/PROVID pairs listed in enablecrccws_only_for. Services with disablecrccws_only_for_exception = 1 are treated as exceptions in the follow-up bad-CW checks.
 
-Be careful with Videoguard/NDS CAIDs using 48-bit CWs. In this AIO code path, CWs outside the enabled checksum list can still hit the additional "Probably got bad CW" detection; with dropbadcws enabled those suspicious CWs can be dropped. Add CAIDs/providers that need normal checksum handling to enablecrccws_only_for.
+Be careful with any CAIDs using 48-bit CWs (including Videoguard/NDS). In this AIO code path, CWs outside the enabled checksum list can still hit the additional "Probably got bad CW" detection; with dropbadcws enabled those suspicious CWs can be dropped. Add CAIDs/providers that need normal checksum handling to enablecrccws_only_for.
 
 config:
     oscam.conf => [global]

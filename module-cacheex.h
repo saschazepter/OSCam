@@ -50,6 +50,7 @@ void cacheex_init_hitcache(void);
 void cacheex_free_hitcache(void);
 void cacheex_cleanup_hitcache(bool force);
 void cacheex_update_hash(ECM_REQUEST *er);
+void cacheex_crc_check_policy(struct s_client *cl, ECM_REQUEST *er, int8_t csp, bool *do_crc_check, bool *do_64bit_badcw_check);
 void cacheex_mode1_delay(ECM_REQUEST *er);
 void cacheex_timeout(ECM_REQUEST *er);
 #ifdef CS_CACHEEX_AIO

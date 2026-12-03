@@ -22,6 +22,10 @@
 #include "cscrypt/rc6.h"
 #include "cscrypt/bn.h"
 #include "oscam-aes.h"
+#include "oscam-ecm.h"
+#ifdef CS_CACHEEX
+#include "module-cacheex.h"
+#endif
 #ifdef CS_CACHEEX_AIO
 #include "oscam-cache.h"
 #endif
@@ -1707,6 +1711,349 @@ static int run_halfcw_tests(void)
 	return failures;
 }
 
+static int run_crc_check_policy_tests(void)
+{
+	int failures = 0;
+
+	printf("cw_has_valid_48bit_chksum / ecm_crc_check_policy");
+#ifdef CS_CACHEEX
+	printf(" / cacheex_crc_check_policy");
+#endif
+	printf("\n");
+
+	/* 1. cw_has_valid_48bit_chksum() */
+	if(cw_has_valid_48bit_chksum(NULL))
+	{
+		printf(" FAIL: NULL CW should return false\n");
+		failures++;
+	}
+
+	uint8_t null_cw[16] = { 0 };
+	if(cw_has_valid_48bit_chksum(null_cw))
+	{
+		printf(" FAIL: all-zero null CW must not match 48-bit checksum\n");
+		failures++;
+	}
+
+	/* Even half valid 48-bit: 01+02+03=06, 10+20+30=60 */
+	uint8_t half_even_valid[16] = {
+		0x01, 0x02, 0x03, 0x06, 0x10, 0x20, 0x30, 0x60,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+	};
+	if(!cw_has_valid_48bit_chksum(half_even_valid))
+	{
+		printf(" FAIL: valid even half 48-bit CW should return true\n");
+		failures++;
+	}
+
+	uint8_t half_even_bad[16] = {
+		0x01, 0x02, 0x03, 0x06, 0x10, 0x20, 0x30, 0x61,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+	};
+	if(cw_has_valid_48bit_chksum(half_even_bad))
+	{
+		printf(" FAIL: 64-bit even half CW should return false\n");
+		failures++;
+	}
+
+	/* Odd half valid 48-bit */
+	uint8_t half_odd_valid[16] = {
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0x0A, 0x0B, 0x0C, 0x21, 0x11, 0x22, 0x33, 0x66
+	};
+	if(!cw_has_valid_48bit_chksum(half_odd_valid))
+	{
+		printf(" FAIL: valid odd half 48-bit CW should return true\n");
+		failures++;
+	}
+
+	uint8_t half_odd_bad[16] = {
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0x0A, 0x0B, 0x0C, 0x22, 0x11, 0x22, 0x33, 0x66
+	};
+	if(cw_has_valid_48bit_chksum(half_odd_bad))
+	{
+		printf(" FAIL: 64-bit odd half CW should return false\n");
+		failures++;
+	}
+
+	/* Full CW: all 4 checksums valid -> true */
+	uint8_t full_valid_48[16] = {
+		0x01, 0x02, 0x03, 0x06, 0x10, 0x20, 0x30, 0x60,
+		0x0A, 0x0B, 0x0C, 0x21, 0x11, 0x22, 0x33, 0x66
+	};
+	if(!cw_has_valid_48bit_chksum(full_valid_48))
+	{
+		printf(" FAIL: full 48-bit CW should return true\n");
+		failures++;
+	}
+
+	/* Full 64-bit CW where only even half accidentally matches 48-bit checksums -> false */
+	uint8_t full_64_even_coincidence[16] = {
+		0x01, 0x02, 0x03, 0x06, 0x10, 0x20, 0x30, 0x60,
+		0x0A, 0x0B, 0x0C, 0xFF, 0x11, 0x22, 0x33, 0xEE
+	};
+	if(cw_has_valid_48bit_chksum(full_64_even_coincidence))
+	{
+		printf(" FAIL: full 64-bit CW with only first half matching checksums must return false\n");
+		failures++;
+	}
+
+	/* 2. ecm_crc_check_policy() */
+	uint8_t saved_disablecrccws = cfg.disablecrccws;
+	FTAB saved_disablecrccws_only_for = cfg.disablecrccws_only_for;
+	memset(&cfg.disablecrccws_only_for, 0, sizeof(cfg.disablecrccws_only_for));
+#ifdef CS_CACHEEX_AIO
+	uint8_t saved_enablecrccws = cfg.enablecrccws;
+	FTAB saved_enablecrccws_only_for = cfg.enablecrccws_only_for;
+	uint8_t saved_dropbadcws = cfg.dropbadcws;
+	SIDTAB *saved_sidtab = cfg.sidtab;
+	memset(&cfg.enablecrccws_only_for, 0, sizeof(cfg.enablecrccws_only_for));
+	cfg.sidtab = NULL;
+#endif
+
+	struct s_reader rdr;
+	ECM_REQUEST er;
+	bool do_crc = false, do_badcw = false;
+	memset(&rdr, 0, sizeof(rdr));
+	memset(&er, 0, sizeof(er));
+	er.caid = 0x1830;
+	er.prid = 0x000000;
+	er.srvid = 0xEF10;
+
+	/* Default disablecrccws = 0: normal CRC check enabled */
+	cfg.disablecrccws = 0;
+#ifdef CS_CACHEEX_AIO
+	cfg.enablecrccws = 0;
+#endif
+	ecm_crc_check_policy(&er, &rdr, &do_crc, &do_badcw);
+	if(!do_crc || do_badcw)
+	{
+		printf(" FAIL: default ecm policy expected (crc=1, badcw=0), got (%d, %d)\n", do_crc, do_badcw);
+		failures++;
+	}
+
+	/* Global disablecrccws = 1 without only_for -> both disabled */
+	cfg.disablecrccws = 1;
+	ecm_crc_check_policy(&er, &rdr, &do_crc, &do_badcw);
+	if(do_crc || do_badcw)
+	{
+		printf(" FAIL: disablecrccws=1 expected (crc=0, badcw=0), got (%d, %d)\n", do_crc, do_badcw);
+		failures++;
+	}
+	cfg.disablecrccws = 0;
+
+#ifdef CS_CACHEEX_AIO
+	/* enablecrccws = 1 with 1830:000000 in enablecrccws_only_for */
+	cfg.enablecrccws = 1;
+	{
+		char *tmp = cs_strdup("1830:000000");
+		chk_ftab(tmp, &cfg.enablecrccws_only_for);
+		free(tmp);
+	}
+
+	/* Listed 48-bit CAID -> normal CRC check, no 64-bit badcw check */
+	ecm_crc_check_policy(&er, &rdr, &do_crc, &do_badcw);
+	if(!do_crc || do_badcw)
+	{
+		printf(" FAIL: enablecrccws listed CAID expected (1, 0), got (%d, %d)\n", do_crc, do_badcw);
+		failures++;
+	}
+
+	/* Listed 48-bit CAID with reader->disablecrccws=1 -> skips CRC and does NOT falsely run 64-bit check */
+	rdr.disablecrccws = 1;
+	ecm_crc_check_policy(&er, &rdr, &do_crc, &do_badcw);
+	if(do_crc || do_badcw)
+	{
+		printf(" FAIL: enablecrccws listed CAID + reader disablecrccws=1 expected (0, 0), got (%d, %d)\n", do_crc, do_badcw);
+		failures++;
+	}
+	rdr.disablecrccws = 0;
+
+	/* Listed CAID overridden by reader->disablecrccws_only_for -> skips CRC, runs 64-bit check */
+	{
+		char *tmp = cs_strdup("1830:000000");
+		chk_ftab(tmp, &rdr.disablecrccws_only_for);
+		free(tmp);
+	}
+	ecm_crc_check_policy(&er, &rdr, &do_crc, &do_badcw);
+	if(do_crc || !do_badcw)
+	{
+		printf(" FAIL: enablecrccws listed CAID + reader disablecrccws_only_for expected (0, 1), got (%d, %d)\n", do_crc, do_badcw);
+		failures++;
+	}
+	ftab_clear(&rdr.disablecrccws_only_for);
+
+	/* Unlisted 64-bit CAID (VideoGuard 098C and non-VideoGuard 0500) -> 64-bit badcw check runs */
+	er.caid = 0x098C;
+	rdr.disablecrccws = 1; /* legacy Sky reader flag must not disable 64-bit check */
+	ecm_crc_check_policy(&er, &rdr, &do_crc, &do_badcw);
+	if(do_crc || !do_badcw)
+	{
+		printf(" FAIL: enablecrccws unlisted 098C + reader disablecrccws=1 expected (0, 1), got (%d, %d)\n", do_crc, do_badcw);
+		failures++;
+	}
+	rdr.disablecrccws = 0;
+
+	er.caid = 0x0500;
+	er.prid = 0x050F00;
+	ecm_crc_check_policy(&er, &rdr, &do_crc, &do_badcw);
+	if(do_crc || !do_badcw)
+	{
+		printf(" FAIL: enablecrccws unlisted non-VG 0500 expected (0, 1), got (%d, %d)\n", do_crc, do_badcw);
+		failures++;
+	}
+
+	/* Service exception suppresses 64-bit badcw check */
+	SIDTAB exc_tab;
+	uint16_t exc_caid = 0x0500;
+	memset(&exc_tab, 0, sizeof(exc_tab));
+	exc_tab.disablecrccws_only_for_exception = 1;
+	exc_tab.num_caid = 1;
+	exc_tab.caid = &exc_caid;
+	cfg.sidtab = &exc_tab;
+	ecm_crc_check_policy(&er, &rdr, &do_crc, &do_badcw);
+	if(do_crc || do_badcw)
+	{
+		printf(" FAIL: service exception should suppress badcw check, got (%d, %d)\n", do_crc, do_badcw);
+		failures++;
+	}
+	cfg.sidtab = NULL;
+#endif
+
+#ifdef CS_CACHEEX
+	/* 3. cacheex_crc_check_policy() */
+	struct s_client cl_rdr, cl_usr, cl_csp;
+	struct s_auth acc;
+	memset(&cl_rdr, 0, sizeof(cl_rdr));
+	memset(&cl_usr, 0, sizeof(cl_usr));
+	memset(&cl_csp, 0, sizeof(cl_csp));
+	memset(&acc, 0, sizeof(acc));
+
+	cl_rdr.typ = 'p';
+	cl_rdr.reader = &rdr;
+	rdr.cacheex.mode = 2;
+
+	cl_usr.typ = 'c';
+	cl_usr.account = &acc;
+	acc.cacheex.mode = 3;
+
+	cl_csp.typ = 'c'; /* CSP has account == NULL and csp == 1 */
+
+	er.caid = 0x1830;
+	er.prid = 0x000000;
+
+#ifdef CS_CACHEEX_AIO
+	/* CSP must be skipped even when enablecrccws = 1 */
+	cfg.enablecrccws = 1;
+	cacheex_crc_check_policy(&cl_csp, &er, 1, &do_crc, &do_badcw);
+	if(do_crc || do_badcw)
+	{
+		printf(" FAIL: CSP push under enablecrccws=1 (listed) expected (0, 0), got (%d, %d)\n", do_crc, do_badcw);
+		failures++;
+	}
+	er.caid = 0x098C;
+	cacheex_crc_check_policy(&cl_csp, &er, 1, &do_crc, &do_badcw);
+	if(do_crc || do_badcw)
+	{
+		printf(" FAIL: CSP push under enablecrccws=1 (unlisted) expected (0, 0), got (%d, %d)\n", do_crc, do_badcw);
+		failures++;
+	}
+
+	/* Mode-3 user account->disablecrccacheex=1 overrides listed CAID under enablecrccws=1 */
+	er.caid = 0x1830;
+	acc.disablecrccacheex = 1;
+	cacheex_crc_check_policy(&cl_usr, &er, 0, &do_crc, &do_badcw);
+	if(do_crc || do_badcw)
+	{
+		printf(" FAIL: user disablecrccacheex=1 on listed CAID expected (0, 0), got (%d, %d)\n", do_crc, do_badcw);
+		failures++;
+	}
+	acc.disablecrccacheex = 0;
+
+	/* 4. End-to-end cacheex_add_to_cache() regressions */
+	pthread_mutex_init(&cl_rdr.thread_lock, NULL);
+	pthread_mutex_init(&cl_usr.thread_lock, NULL);
+
+	/* 4a. Null CW from mode-2 reader under enablecrccws=1 (unlisted CAID) must count as nullcw, NOT chksum */
+	ECM_REQUEST *er_null_rdr = NULL;
+	if(cs_malloc(&er_null_rdr, sizeof(ECM_REQUEST)))
+	{
+		er_null_rdr->caid = 0x098C;
+		er_null_rdr->srvid = 0x0081;
+		er_null_rdr->ecm[0] = 0x80;
+		er_null_rdr->rc = E_FOUND;
+		cfg.dropbadcws = 0;
+		cacheex_add_to_cache(&cl_rdr, er_null_rdr);
+		if(cl_rdr.cwcacheexerr != 1 || cl_rdr.cwcacheexerr_nullcw != 1 || cl_rdr.cwcacheexerr_chksum != 0)
+		{
+			printf(" FAIL: null CW from reader miscounted: err=%d nullcw=%d chksum=%d\n",
+				cl_rdr.cwcacheexerr, cl_rdr.cwcacheexerr_nullcw, cl_rdr.cwcacheexerr_chksum);
+			failures++;
+		}
+	}
+
+	/* 4b. Null CW from mode-3 user under enablecrccws=1 (unlisted CAID) must not double-count */
+	ECM_REQUEST *er_null_usr = NULL;
+	if(cs_malloc(&er_null_usr, sizeof(ECM_REQUEST)))
+	{
+		er_null_usr->caid = 0x098C;
+		er_null_usr->srvid = 0x0081;
+		er_null_usr->ecm[0] = 0x80;
+		er_null_usr->rc = E_FOUND;
+		cfg.dropbadcws = 0;
+		cacheex_add_to_cache(&cl_usr, er_null_usr);
+		if(cl_usr.cwcacheexerr != 1 || cl_usr.cwcacheexerr_nullcw != 1 || cl_usr.cwcacheexerr_chksum != 0 ||
+		   acc.cwcacheexerr != 1 || acc.cwcacheexerr_nullcw != 1 || acc.cwcacheexerr_chksum != 0)
+		{
+			printf(" FAIL: null CW from user miscounted: cl(%d/%d/%d) acc(%d/%d/%d)\n",
+				cl_usr.cwcacheexerr, cl_usr.cwcacheexerr_nullcw, cl_usr.cwcacheexerr_chksum,
+				acc.cwcacheexerr, acc.cwcacheexerr_nullcw, acc.cwcacheexerr_chksum);
+			failures++;
+		}
+	}
+
+	/* 4c. Bad 48-bit CW from mode-3 user for unlisted 64-bit CAID must be dropped when cfg.dropbadcws = 1 */
+	cl_usr.cwcacheexerr = cl_usr.cwcacheexerr_chksum = cl_usr.cwcacheexgot = 0;
+	acc.cwcacheexerr = acc.cwcacheexerr_chksum = acc.cwcacheexgot = 0;
+	ECM_REQUEST *er_bad_usr = NULL;
+	if(cs_malloc(&er_bad_usr, sizeof(ECM_REQUEST)))
+	{
+		er_bad_usr->caid = 0x098C;
+		er_bad_usr->srvid = 0x0081;
+		er_bad_usr->ecm[0] = 0x80;
+		er_bad_usr->rc = E_FOUND;
+		memcpy(er_bad_usr->cw, half_even_valid, 16);
+		cfg.dropbadcws = 1;
+		cacheex_add_to_cache(&cl_usr, er_bad_usr);
+		if(cl_usr.cwcacheexerr != 1 || cl_usr.cwcacheexerr_chksum != 1 || cl_usr.cwcacheexgot != 0 ||
+		   acc.cwcacheexerr != 1 || acc.cwcacheexerr_chksum != 1 || acc.cwcacheexgot != 0)
+		{
+			printf(" FAIL: bad 48-bit CW from user with dropbadcws=1 not dropped: cl(err=%d chk=%d got=%d)\n",
+				cl_usr.cwcacheexerr, cl_usr.cwcacheexerr_chksum, cl_usr.cwcacheexgot);
+			failures++;
+		}
+	}
+
+	pthread_mutex_destroy(&cl_rdr.thread_lock);
+	pthread_mutex_destroy(&cl_usr.thread_lock);
+#endif
+#endif
+
+	ftab_clear(&cfg.disablecrccws_only_for);
+	cfg.disablecrccws = saved_disablecrccws;
+	cfg.disablecrccws_only_for = saved_disablecrccws_only_for;
+#ifdef CS_CACHEEX_AIO
+	ftab_clear(&cfg.enablecrccws_only_for);
+	cfg.enablecrccws = saved_enablecrccws;
+	cfg.enablecrccws_only_for = saved_enablecrccws_only_for;
+	cfg.dropbadcws = saved_dropbadcws;
+	cfg.sidtab = saved_sidtab;
+#endif
+
+	return failures;
+}
+
 int run_all_tests(void)
 {
 	int failures = 0;
@@ -1964,6 +2311,7 @@ int run_all_tests(void)
 	failures += run_crypto_tests();
 	failures += run_strtofloat_tests();
 	failures += run_halfcw_tests();
+	failures += run_crc_check_policy_tests();
 #ifdef CS_CACHEEX_AIO
 	failures += run_cache_matcher_tests();
 	failures += run_cacheex_nodelist_tests();

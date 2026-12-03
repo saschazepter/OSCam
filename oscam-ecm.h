@@ -31,7 +31,9 @@ void chk_dcw(struct s_ecm_answer *ea);
 void request_cw_from_readers(ECM_REQUEST *er, uint8_t stop_stage);
 
 void checkCW(ECM_REQUEST *er);
-uint8_t checkCWpart(uint8_t *cw, int8_t part);
+uint8_t checkCWpart(const uint8_t *cw, int8_t part);
+bool cw_has_valid_48bit_chksum(const uint8_t *cw);
+void ecm_crc_check_policy(ECM_REQUEST *er, struct s_reader *reader, bool *do_crc_check, bool *do_64bit_badcw_check);
 
 #ifdef CS_CACHEEX_AIO
 void init_ecm_cache(void);

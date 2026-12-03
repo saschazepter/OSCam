@@ -824,13 +824,82 @@ void increment_n_request(struct s_client *cl)
 	}
 }
 
-uint8_t checkCWpart(uint8_t *cw, int8_t part)
+uint8_t checkCWpart(const uint8_t *cw, int8_t part)
 {
 	uint8_t eo = part ? 8 : 0;
 	int8_t i;
 	for(i = 0; i < 8; i++)
 		if(cw[i + eo]) { return 1; }
 	return 0;
+}
+
+bool cw_has_valid_48bit_chksum(const uint8_t *cw)
+{
+	if(!cw)
+	{
+		return false;
+	}
+	uint8_t part0 = checkCWpart(cw, 0);
+	uint8_t part1 = checkCWpart(cw, 1);
+	if(!part0 && !part1)
+	{
+		return false;
+	}
+	if(part0)
+	{
+		for(uint8_t k = 0; k < 8; k += 4)
+		{
+			if(cw[k + 3] != ((cw[k] + cw[k + 1] + cw[k + 2]) & 0xff))
+			{
+				return false;
+			}
+		}
+	}
+	if(part1)
+	{
+		for(uint8_t k = 8; k < 16; k += 4)
+		{
+			if(cw[k + 3] != ((cw[k] + cw[k + 1] + cw[k + 2]) & 0xff))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+void ecm_crc_check_policy(ECM_REQUEST *er, struct s_reader *reader, bool *do_crc_check, bool *do_64bit_badcw_check)
+{
+	bool crc_check = false;
+	bool badcw_check = false;
+
+	if(er && reader)
+	{
+#ifdef CS_CACHEEX_AIO
+		if(cfg.enablecrccws)
+		{
+			bool in_enable_only = (chk_if_ignore_checksum(er, &cfg.enablecrccws_only_for) != 0);
+			bool rdr_ignore = (chk_if_ignore_checksum(er, &reader->disablecrccws_only_for) != 0);
+			crc_check = in_enable_only && !reader->disablecrccws && !rdr_ignore;
+			badcw_check = (!in_enable_only || rdr_ignore) && !chk_srvid_disablecrccws_only_for_exception(er);
+		}
+		else
+		{
+			bool cfg_ignore = (chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) != 0);
+			bool rdr_ignore = (chk_if_ignore_checksum(er, &reader->disablecrccws_only_for) != 0);
+			crc_check = !cfg.disablecrccws && !reader->disablecrccws && !cfg_ignore && !rdr_ignore;
+			badcw_check = (cfg_ignore || rdr_ignore) && !chk_srvid_disablecrccws_only_for_exception(er);
+		}
+#else
+		bool cfg_ignore = (chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) != 0);
+		bool rdr_ignore = (chk_if_ignore_checksum(er, &reader->disablecrccws_only_for) != 0);
+		crc_check = !cfg.disablecrccws && !reader->disablecrccws && !cfg_ignore && !rdr_ignore;
+		badcw_check = rdr_ignore && caid_is_videoguard(er->caid);
+#endif
+	}
+
+	if(do_crc_check) { *do_crc_check = crc_check; }
+	if(do_64bit_badcw_check) { *do_64bit_badcw_check = badcw_check; }
 }
 
 void update_n_request(void)
@@ -1624,24 +1693,7 @@ int32_t send_dcw(struct s_client *client, ECM_REQUEST *er)
 	// 48/64bit cw log
 	if (er->rc < E_NOTFOUND)
 	{
-		uint8_t cw4864bit = 64;
-		uint8_t n, csum;
-		uint8_t hit = 0;
-		uint8_t oe = checkCWpart(er->cw, 0) ? 0 : 8;
-
-		for(n = 0; n < 8; n += 4)
-		{
-			csum = ((er->cw[n + oe] + er->cw[n + oe + 1] + er->cw[n + oe + 2]) & 0xff);
-			if(er->cw[n + oe + 3] == csum)
-			{
-				hit++;
-			}
-		}
-		if(hit > 1)
-		{
-			cw4864bit = 48;
-		}
-
+		uint8_t cw4864bit = cw_has_valid_48bit_chksum(er->cw) ? 48 : 64;
 		append_reason(sreason, sizeof(sreason), &cx2, " [%u]", cw4864bit);
 	}
 
@@ -2597,147 +2649,92 @@ int32_t write_ecm_answer(struct s_reader *reader, ECM_REQUEST *er, int8_t rc, ui
 
 	if(reader && cw && rc < E_NOTFOUND)
 	{
-#ifdef CS_CACHEEX_AIO
-		// crc-check enabled only for
-		if (cfg.enablecrccws)
-		{
-			if (chk_if_ignore_checksum(er, &cfg.enablecrccws_only_for)) // use chk_if_ignore_checksum - "wrong" name but correct functional need ;)
-			{
-				goto crcdefaultcheck; // lazy as fuck - just a quick'n'dirty try
-			}
-		}
-		else
-		{
-#endif
-		if(!cfg.disablecrccws && !reader->disablecrccws)
-		{
-			if(!chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) && !chk_if_ignore_checksum(er, &reader->disablecrccws_only_for))
-			{
-#ifdef CS_CACHEEX_AIO
-crcdefaultcheck: ;
-#endif
-				uint8_t i, c;
-				for(i = 0; i < 16; i += 4)
-				{
-					c = ((cw[i] + cw[i + 1] + cw[i + 2]) & 0xff);
+		bool do_crc_check = false;
+		bool do_64bit_badcw_check = false;
+		ecm_crc_check_policy(er, reader, &do_crc_check, &do_64bit_badcw_check);
 
-					if(cw[i + 3] != c)
+		if(do_crc_check)
+		{
+			uint8_t i, c;
+			for(i = 0; i < 16; i += 4)
+			{
+				c = ((cw[i] + cw[i + 1] + cw[i + 2]) & 0xff);
+
+				if(cw[i + 3] != c)
+				{
+					uint8_t nano = 0x00;
+					if(er->caid == 0x100 && er->ecm[5] > 0x00)
 					{
-						uint8_t nano = 0x00;
-						if(er->caid == 0x100 && er->ecm[5] > 0x00)
-						{
-							nano = er->ecm[5]; // seca nano protection
-						}
+						nano = er->ecm[5]; // seca nano protection
+					}
 #ifdef CS_CACHEEX_AIO
-						if ((reader->dropbadcws || cfg.dropbadcws) && !nano) // only drop controlword if no cw encryption is applied
+					if((reader->dropbadcws || cfg.dropbadcws) && !nano) // only drop controlword if no cw encryption is applied
 #else
-						if(reader->dropbadcws && !nano) // only drop controlword if no cw encryption is applied
+					if(reader->dropbadcws && !nano) // only drop controlword if no cw encryption is applied
 #endif
+					{
+						rc = E_NOTFOUND;
+						rcEx = E2_WRONG_CHKSUM;
+						break;
+					}
+					else
+					{
+						if(!nano) // only fix checksum if no cw encryption is applied (nano = 0)
 						{
-							rc = E_NOTFOUND;
-							rcEx = E2_WRONG_CHKSUM;
-							break;
+							cs_log_dbg(D_TRACE, "notice: changed dcw checksum byte cw[%i] from %02x to %02x", i + 3, cw[i + 3], c);
+							cw[i + 3] = c;
 						}
 						else
 						{
-							if(!nano) // only fix checksum if no cw encryption is applied (nano = 0)
+							if(i == 12) // there are servers delivering correct controlwords but with failing last cw checksum (on purpose?!)
 							{
-								cs_log_dbg(D_TRACE, "notice: changed dcw checksum byte cw[%i] from %02x to %02x", i + 3, cw[i + 3], c);
-								cw[i + 3] = c;
+								cs_log_dbg(D_TRACE, "NANO%02d: BAD PEER DETECTED, oscam has fixed the last cw crc that wasn't matching!", nano);
+								cw[i + 3] = c; // fix the last controlword
 							}
 							else
 							{
-								if(i == 12) // there are servers delivering correct controlwords but with failing last cw checksum (on purpose?!)
-								{
-									cs_log_dbg(D_TRACE,"NANO%02d: BAD PEER DETECTED, oscam has fixed the last cw crc that wasn't matching!", nano);
-									cw[i + 3] = c; // fix the last controlword
-								}
-								else
-								{
-									cs_log_dbg(D_TRACE,"NANO%02d: not fixing the crc of this cw since its still encrypted!", nano);
-									break; // crc failed so stop!
-								}
+								cs_log_dbg(D_TRACE, "NANO%02d: not fixing the crc of this cw since its still encrypted!", nano);
+								break; // crc failed so stop!
 							}
 						}
 					}
 				}
 			}
+		}
+		else
+		{
+			cs_log_dbg(D_TRACE, "notice: CW checksum check disabled for %04X:%06X", er->caid, er->prid);
+		}
+
+		if(do_64bit_badcw_check && cw_has_valid_48bit_chksum(cw))
+		{
+			char ecmd5s[17 * 3];
+			cs_hexdump(0, er->ecmd5, 16, ecmd5s, sizeof(ecmd5s));
+#ifdef CS_CACHEEX_AIO
+			if(reader->dropbadcws || cfg.dropbadcws)
+#else
+			if(reader->dropbadcws)
+#endif
+			{
+				rc = E_NOTFOUND;
+				rcEx = E2_WRONG_CHKSUM;
+				cs_log("Probably got bad CW from reader: %s, caid %04X, srvid %04X (%s) - dropping CW, lg: %i", reader->label, er->caid, er->srvid, ecmd5s
+#ifdef CS_CACHEEX_AIO
+					, er->localgenerated);
+#else
+					, 0);
+#endif
+			}
 			else
 			{
-				cs_log_dbg(D_TRACE, "notice: CW checksum check disabled for %04X:%06X", er->caid, er->prid);
+				cs_log("Probably got bad CW from reader: %s, caid %04X, srvid %04X (%s), lg: %i", reader->label, er->caid, er->srvid, ecmd5s
+#ifdef CS_CACHEEX_AIO
+					, er->localgenerated);
+#else
+					, 0);
+#endif
 			}
 		}
-		else
-		{
-			cs_log_dbg(D_TRACE, "notice: CW checksum check disabled");
-		}
-
-#ifdef CS_CACHEEX_AIO
-		}
-
-		// crc-check enabled only for
-		if (cfg.enablecrccws)
-		{
-			if (!chk_if_ignore_checksum(er, &cfg.enablecrccws_only_for) && !chk_srvid_disablecrccws_only_for_exception(er)) // use chk_if_ignore_checksum - "wrong" name but correct functional need ;)
-			{
-				goto crcdefaultcheckall; // lazy as fuck - just a quick'n'dirty try
-			}
-		}
-		else
-		{
-
-		if((chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) || chk_if_ignore_checksum(er, &reader->disablecrccws_only_for)) && !chk_srvid_disablecrccws_only_for_exception(er))
-#else
-		if(chk_if_ignore_checksum(er, &reader->disablecrccws_only_for) && caid_is_videoguard(er->caid))
-#endif
-		{
-			#ifdef CS_CACHEEX_AIO
-			crcdefaultcheckall: ;
-			#endif
-			uint8_t k, csum;
-			uint8_t hit = 0;
-			uint8_t oe = checkCWpart(cw, 0) ? 0 : 8;
-			for(k = 0; k < 8; k += 4)
-			{
-				csum = ((cw[k + oe] + cw[k + oe + 1] + cw[k + oe + 2]) & 0xff);
-				if(cw[k + oe + 3] == csum)
-				{
-					hit++;
-				}
-			}
-			if(hit > 1)
-			{
-				char ecmd5s[17 * 3];
-				cs_hexdump(0, er->ecmd5, 16, ecmd5s, sizeof(ecmd5s));
-#ifdef CS_CACHEEX_AIO
-				if (reader->dropbadcws || cfg.dropbadcws)
-#else
-				if(reader->dropbadcws)
-#endif
-				{
-					rc = E_NOTFOUND;
-					rcEx = E2_WRONG_CHKSUM;
-					cs_log("Probably got bad CW from reader: %s, caid %04X, srvid %04X (%s) - dropping CW, lg: %i", reader->label, er->caid, er->srvid, ecmd5s
-#ifdef CS_CACHEEX_AIO
-						, er->localgenerated);
-#else
-						, 0);
-#endif
-				}
-				else
-				{
-					cs_log("Probably got bad CW from reader: %s, caid %04X, srvid %04X (%s), lg: %i", reader->label, er->caid, er->srvid, ecmd5s
-#ifdef CS_CACHEEX_AIO
-						, er->localgenerated);
-#else
-						, 0);
-#endif
-				}
-			}
-		}
-#ifdef CS_CACHEEX_AIO
-		}
-#endif
 	}
 
 #ifdef CW_CYCLE_CHECK

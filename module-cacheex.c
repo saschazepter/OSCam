@@ -1049,25 +1049,49 @@ static void log_cacheex_cw(ECM_REQUEST *er, char *reason)
 }
 #endif
 
-// check if sky_ger 64 bit CW has valid checksum bytes and therefore is probably invalid
+// check if a 64 bit CW has valid 48 bit checksum bytes and therefore is probably invalid
 uint8_t check_nds_cwex(ECM_REQUEST *er)
 {
-	uint8_t k, csum;
-	uint8_t hit = 0;
-	uint8_t oe = checkCWpart(er->cw, 0) ? 0 : 8;
-	for(k = 0; k < 8; k += 4)
+	return (er && cw_has_valid_48bit_chksum(er->cw)) ? 1 : 0;
+}
+
+void cacheex_crc_check_policy(struct s_client *cl, ECM_REQUEST *er, int8_t csp, bool *do_crc_check, bool *do_64bit_badcw_check)
+{
+	bool crc_check = false;
+	bool badcw_check = false;
+
+	if(cl && er && !csp)
 	{
-		csum = ((er->cw[k + oe] + er->cw[k + oe + 1] + er->cw[k + oe + 2]) & 0xff);
-		if(er->cw[k + oe + 3] == csum)
+		bool is_rdr = (cl->typ == 'p' && cl->reader != NULL);
+		bool is_usr = (cl->typ == 'c' && cl->account != NULL);
+		if(is_rdr || is_usr)
 		{
-			hit++;
+			bool peer_disable = is_rdr ? (cl->reader->disablecrccws != 0) : (cl->account->disablecrccacheex != 0);
+			bool peer_ignore = is_rdr
+				? (chk_if_ignore_checksum(er, &cl->reader->disablecrccws_only_for) != 0)
+				: (chk_if_ignore_checksum(er, &cl->account->disablecrccacheex_only_for) != 0);
+#ifdef CS_CACHEEX_AIO
+			if(cfg.enablecrccws)
+			{
+				bool in_enable_only = (chk_if_ignore_checksum(er, &cfg.enablecrccws_only_for) != 0);
+				crc_check = in_enable_only && !peer_disable && !peer_ignore;
+				badcw_check = (!in_enable_only || peer_ignore) && !chk_srvid_disablecrccws_only_for_exception(er);
+			}
+			else
+			{
+				bool cfg_ignore = (chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) != 0);
+				crc_check = !cfg.disablecrccws && !peer_disable && !cfg_ignore && !peer_ignore;
+				badcw_check = (cfg_ignore || peer_ignore) && !chk_srvid_disablecrccws_only_for_exception(er);
+			}
+#else
+			bool cfg_ignore = (chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) != 0);
+			crc_check = !cfg.disablecrccws && !peer_disable && !cfg_ignore && !peer_ignore;
+#endif
 		}
 	}
-	if(hit > 1)
-	{
-		return 1;
-	}
-	return 0;
+
+	if(do_crc_check) { *do_crc_check = crc_check; }
+	if(do_64bit_badcw_check) { *do_64bit_badcw_check = badcw_check; }
 }
 
 static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, int8_t csp)
@@ -1437,125 +1461,6 @@ static int32_t cacheex_add_to_cache_int(struct s_client *cl, ECM_REQUEST *er, in
 
 #endif
 
-#ifdef CS_CACHEEX_AIO
-	// crc-check enabled only for
-	if (cfg.enablecrccws)
-	{
-		if (chk_if_ignore_checksum(er, &cfg.enablecrccws_only_for)) // use chk_if_ignore_checksum - "wrong" name but correct functional need ;)
-		{
-			goto crcdefaultcheck; // lazy as fuck - just a quick'n'dirty try
-		}
-	}
-	else
-	{
-#endif
-	if(!cfg.disablecrccws && ((cl->typ == 'c' && cl->account && !cl->account->disablecrccacheex) || ( cl->typ == 'p' && cl->reader && !cl->reader->disablecrccws)))
-	{
-		uint8_t selectedForIgnChecksum = chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for);
-		if(cl->typ == 'c')
-		{
-			selectedForIgnChecksum += chk_if_ignore_checksum(er, &cl->account->disablecrccacheex_only_for);
-		}
-		if(cl->typ == 'p')
-		{
-			selectedForIgnChecksum += chk_if_ignore_checksum(er, &cl->reader->disablecrccws_only_for);
-		}
-		if(!selectedForIgnChecksum)
-		{
-#ifdef CS_CACHEEX_AIO
-				/* goto target from enablecrccws default-check path above */
-crcdefaultcheck: ;
-#endif
-				uint8_t i, c;
-				for(i = 0; i < 16; i += 4)
-				{
-				c = ((er->cw[i] + er->cw[i + 1] + er->cw[i + 2]) & 0xff);
-
-				if(er->cw[i + 3] != c)
-				{
-					cs_log_dump_dbg(D_CACHEEX, er->cw, 16, "push received cw with chksum error from %s", csp ? "csp" : username(cl));
-					cl->cwcacheexerr++;
-					cl->cwcacheexerr_chksum++;
-					if(cl->account)
-					{
-						cl->account->cwcacheexerr++;
-						cl->account->cwcacheexerr_chksum++;
-					}
-					return 0;
-				}
-			}
-		}
-	}
-
-#ifdef CS_CACHEEX_AIO
-	}
-
-	// crc-check enabled only for
-	if (cfg.enablecrccws)
-	{
-		if (!chk_if_ignore_checksum(er, &cfg.enablecrccws_only_for) && !chk_srvid_disablecrccws_only_for_exception(er)) // use chk_if_ignore_checksum - "wrong" name but correct functional need ;)
-		{
-			if (cl->typ == 'p')
-			{
-				goto crcdefaultcheckreader; // lazy as fuck - just a quick'n'dirty try
-			}
-			else if (cl->typ == 'c')
-			{
-				goto crcdefaultcheckclient; // lazy as fuck - just a quick'n'dirty try
-			}
-		}
-	}
-	// disablecrccws_only_for mode
-	else
-	{
-			if(cl->typ == 'p' && (chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) || (cl->reader && chk_if_ignore_checksum(er, &cl->reader->disablecrccws_only_for))) && !chk_srvid_disablecrccws_only_for_exception(er))
-			{
-				/* goto target from enablecrccws reader path above */
-crcdefaultcheckreader: ;
-				if (check_nds_cwex(er))
-				{
-				cl->cwcacheexerr++;
-				cl->cwcacheexerr_chksum++;
-				if(cl->account)
-				{
-					cl->account->cwcacheexerr++;
-					cl->account->cwcacheexerr_chksum++;
-				}
-
-				if (check_client(cl) && ((cl->reader && cl->reader->dropbadcws) || cfg.dropbadcws))
-				{
-					debug_ecm(D_CACHEEX, "Probably got pushed bad CW from cacheex reader: %s, caid %04X, srvid %04X - dropping CW, lg: %i, hop: %i, src-nodeid %" PRIu64 "X %s", cl->reader ? cl->reader->label : "-", er->caid, er->srvid, er->localgenerated, ll_count(er->csp_lastnodes), er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid): 0, buf);
-					return 0;
-				}
-				else
-				{
-					debug_ecm(D_CACHEEX, "Probably got pushed bad CW from cacheex reader: %s, caid %04X, srvid %04X, lg: %i, hop: %i, src-nodeid %" PRIu64 "X %s", cl->reader ? cl->reader->label : "-", er->caid, er->srvid, er->localgenerated, ll_count(er->csp_lastnodes), er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid): 0, buf);
-				}
-			}
-		}
-
-			if (cl->typ == 'c' && (chk_if_ignore_checksum(er, &cfg.disablecrccws_only_for) || (cl->account && chk_if_ignore_checksum(er, &cl->account->disablecrccacheex_only_for))) && !chk_srvid_disablecrccws_only_for_exception(er))
-			{
-#ifdef CS_CACHEEX_AIO
-				/* goto target from enablecrccws client path above */
-crcdefaultcheckclient: ;
-#endif
-				if (check_nds_cwex(er))
-				{
-				cl->cwcacheexerr++;
-				cl->cwcacheexerr_chksum++;
-				if(cl->account)
-				{
-					cl->account->cwcacheexerr++;
-					cl->account->cwcacheexerr_chksum++;
-				}
-
-				cs_log_dbg(D_CACHEEX, "Probably got bad CW from cacheex user: %s, caid %04X, srvid %04X, lg: %i, hop: %i, src-nodeid %" PRIu64 "X", username(cl), er->caid, er->srvid, er->localgenerated, ll_count(er->csp_lastnodes), er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid): 0);
-			}
-		}
-	}
-#endif
-
 	if(chk_is_null_CW(er->cw))
 	{
 		cs_log_dump_dbg(D_CACHEEX, er->cw, 16, "push received null cw from %s", csp ? "csp" : username(cl));
@@ -1568,6 +1473,74 @@ crcdefaultcheckclient: ;
 		}
 		return 0;
 	}
+
+	bool do_crc_check = false;
+#ifdef CS_CACHEEX_AIO
+	bool do_64bit_badcw_check = false;
+	cacheex_crc_check_policy(cl, er, csp, &do_crc_check, &do_64bit_badcw_check);
+#else
+	cacheex_crc_check_policy(cl, er, csp, &do_crc_check, NULL);
+#endif
+
+	if(do_crc_check)
+	{
+		uint8_t i, c;
+		for(i = 0; i < 16; i += 4)
+		{
+			c = ((er->cw[i] + er->cw[i + 1] + er->cw[i + 2]) & 0xff);
+
+			if(er->cw[i + 3] != c)
+			{
+				cs_log_dump_dbg(D_CACHEEX, er->cw, 16, "push received cw with chksum error from %s", csp ? "csp" : username(cl));
+				cl->cwcacheexerr++;
+				cl->cwcacheexerr_chksum++;
+				if(cl->account)
+				{
+					cl->account->cwcacheexerr++;
+					cl->account->cwcacheexerr_chksum++;
+				}
+				return 0;
+			}
+		}
+	}
+
+#ifdef CS_CACHEEX_AIO
+	if(do_64bit_badcw_check && check_nds_cwex(er))
+	{
+		cl->cwcacheexerr++;
+		cl->cwcacheexerr_chksum++;
+		if(cl->account)
+		{
+			cl->account->cwcacheexerr++;
+			cl->account->cwcacheexerr_chksum++;
+		}
+
+		if(cl->typ == 'p' && cl->reader)
+		{
+			if(cl->reader->dropbadcws || cfg.dropbadcws)
+			{
+				debug_ecm(D_CACHEEX, "Probably got pushed bad CW from cacheex reader: %s, caid %04X, srvid %04X - dropping CW, lg: %i, hop: %i, src-nodeid %" PRIu64 "X %s", cl->reader->label, er->caid, er->srvid, er->localgenerated, ll_count(er->csp_lastnodes), er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid) : 0, buf);
+				return 0;
+			}
+			else
+			{
+				debug_ecm(D_CACHEEX, "Probably got pushed bad CW from cacheex reader: %s, caid %04X, srvid %04X, lg: %i, hop: %i, src-nodeid %" PRIu64 "X %s", cl->reader->label, er->caid, er->srvid, er->localgenerated, ll_count(er->csp_lastnodes), er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid) : 0, buf);
+			}
+		}
+		else if(cl->typ == 'c' && cl->account)
+		{
+			if(cfg.dropbadcws)
+			{
+				debug_ecm(D_CACHEEX, "Probably got pushed bad CW from cacheex user: %s, caid %04X, srvid %04X - dropping CW, lg: %i, hop: %i, src-nodeid %" PRIu64 "X %s", username(cl), er->caid, er->srvid, er->localgenerated, ll_count(er->csp_lastnodes), er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid) : 0, buf);
+				return 0;
+			}
+			else
+			{
+				cs_log_dbg(D_CACHEEX, "Probably got pushed bad CW from cacheex user: %s, caid %04X, srvid %04X, lg: %i, hop: %i, src-nodeid %" PRIu64 "X", username(cl), er->caid, er->srvid, er->localgenerated, ll_count(er->csp_lastnodes), er->csp_lastnodes ? cacheex_node_id(er->cacheex_srcid) : 0);
+			}
+		}
+	}
+#endif
 
 	if(get_odd_even(er) == 0)
 	{
