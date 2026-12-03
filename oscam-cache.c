@@ -413,10 +413,51 @@ static inline uint64_t make_cpsmerged(uint16_t caid, uint32_t prid, uint16_t srv
 	return ((uint64_t)caid << 40) | (((uint64_t)prid & 0xFFFFFF) << 16) | srvid;
 }
 
+typedef struct agn_key_t {
+	uint64_t node_id;
+	uint16_t caid;
+} AGN_KEY;
+
 static int compare_agn(const void *arg, const void *obj)
 {
-	uint64_t agn = ((const AGN*)obj)->node_id;
-	return memcmp(arg, &agn, 8);
+	const AGN_KEY *key = arg;
+	const AGN *agn = obj;
+	return (agn->node_id != key->node_id || agn->caid != key->caid);
+}
+
+#define MAX_AGN_CACHE_ENTRIES 10000U
+
+static void agn_cache_record(uint16_t caid, uint64_t node_id)
+{
+	AGN_KEY key = { .node_id = node_id, .caid = caid };
+	SAFE_RWLOCK_WRLOCK(&agn_cache_lock);
+
+	AGN *result_agn = find_hash_table_matcher(&ht_agn_cache, &node_id, sizeof(node_id), &compare_agn, &key);
+	if (!result_agn)
+	{
+		uint32_t limit = cfg.cacheex_bl_nodes_caid_limit > 0 ? cfg.cacheex_bl_nodes_caid_limit : MAX_AGN_CACHE_ENTRIES;
+		if (tommy_hashlin_count(&ht_agn_cache) >= limit)
+		{
+			cs_log_dbg(D_CACHEEX, "ht_agn_cache limit reached (%u), skip insert", limit);
+		}
+		else if (cs_malloc(&result_agn, sizeof(AGN)))
+		{
+			result_agn->caid = caid;
+			result_agn->count = 1;
+			result_agn->node_id = node_id;
+			add_hash_table_matcher(&ht_agn_cache, &result_agn->ht_agn_node, result_agn, &node_id, sizeof(node_id));
+		}
+		else
+		{
+			cs_log("ERROR: NO added HASH to agn-cache!!");
+		}
+	}
+	else
+	{
+		result_agn->count++;
+	}
+
+	SAFE_RWLOCK_UNLOCK(&agn_cache_lock);
 }
 #endif
 
@@ -1185,7 +1226,7 @@ void add_cache(ECM_REQUEST *er)
 		}
 		SAFE_RWLOCK_UNLOCK(&wl_cache_lock);
 
-		if (cw_first && !whitelisted)
+		if (cw_first && (!add_new_cw ? !cxSameSrcid : cw_first != cw) && !whitelisted)
 		{
 			uint8_t i, sum_er = 0, sum_cw = 0;
 			uint8_t offset = checkCWpart(er->cw, 0) ? 0 : 8;
@@ -1332,67 +1373,13 @@ void add_cache(ECM_REQUEST *er)
 			}
 			else	// auto good nodes
 			{
-				uint64_t cacheex_srcid = cacheex_node_id(er->cacheex_srcid);
-				AGN *result_agn;
-				SAFE_RWLOCK_WRLOCK(&agn_cache_lock);
-
-				result_agn = find_hash_table_matcher(&ht_agn_cache, &cacheex_srcid, sizeof(cacheex_srcid), &compare_agn, &cacheex_srcid);
-				if (!result_agn){
-					if (cs_malloc(&result_agn, sizeof(AGN)))
-					{
-						result_agn->caid = er->caid;
-						result_agn->count = 1;
-						result_agn->node_id = cacheex_node_id(er->cacheex_srcid);
-
-						add_hash_table_matcher(&ht_agn_cache, &result_agn->ht_agn_node, result_agn, &cacheex_srcid, sizeof(cacheex_srcid));
-					}
-						else
-						{
-							SAFE_RWLOCK_UNLOCK(&agn_cache_lock);
-							SAFE_RWLOCK_UNLOCK(&cache_lock);
-							cs_log("ERROR: NO added HASH to agn-cache!!");
-							return;
-						}
-				}
-				else
-				{
-					if (result_agn->caid == er->caid)
-						result_agn->count++;
-				}
-				SAFE_RWLOCK_UNLOCK(&agn_cache_lock);
+				agn_cache_record(er->caid, cacheex_node_id(er->cacheex_srcid));
 			}
 		}
 
 		if (whitelisted)
 		{
-			uint64_t cacheex_srcid = cacheex_node_id(er->cacheex_srcid);
-			AGN *result_agn;
-			SAFE_RWLOCK_WRLOCK(&agn_cache_lock);
-
-			result_agn = find_hash_table_matcher(&ht_agn_cache, &cacheex_srcid, sizeof(cacheex_srcid), &compare_agn, &cacheex_srcid);
-			if (!result_agn){
-				if (cs_malloc(&result_agn, sizeof(AGN)))
-				{
-					result_agn->caid = er->caid;
-					result_agn->count = 1;
-					result_agn->node_id = cacheex_node_id(er->cacheex_srcid);
-
-					add_hash_table_matcher(&ht_agn_cache, &result_agn->ht_agn_node, result_agn, &cacheex_srcid, sizeof(cacheex_srcid));
-				}
-					else
-					{
-						SAFE_RWLOCK_UNLOCK(&agn_cache_lock);
-						SAFE_RWLOCK_UNLOCK(&cache_lock);
-						cs_log("ERROR: NO added HASH to agn-cache!!");
-						return;
-					}
-			}
-			else
-			{
-				if (result_agn->caid == er->caid)
-					result_agn->count++;
-			}
-			SAFE_RWLOCK_UNLOCK(&agn_cache_lock);
+			agn_cache_record(er->caid, cacheex_node_id(er->cacheex_srcid));
 		}
 	}
 #endif
