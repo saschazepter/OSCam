@@ -1200,7 +1200,7 @@ void reader_get_ecm(struct s_reader *reader, ECM_REQUEST *er)
 
 				//e.g. we cannot send timeout, because "ea_temp->er->client" could wait/ask other readers! Simply set not_found if different from E_FOUND!
 #ifdef CS_CACHEEX_AIO
-				if (ea->er->localgenerated)
+				if (ea->rc == E_FOUND && ea->er && ea->er->localgenerated)
 				{
 					er->localgenerated = 1;
 				}

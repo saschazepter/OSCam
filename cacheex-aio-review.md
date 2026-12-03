@@ -143,7 +143,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - **Location:** `oscam-chk.c:1061-1085` (`matching_reader`)
   - **Root cause:** Under `#ifdef CS_CACHEEX_AIO`, replaces `rdr->ecm_hdr_whitelist` instead of falling back to it when `cfg.ecm_hdr_whitelist_global == 0`.
 
-- [ ] **24. False `localgenerated` tainting on `E_NOTFOUND` reader answers**
+- [x] **24. False `localgenerated` tainting on `E_NOTFOUND` reader answers**
   - **Location:** `oscam-reader.c:1202-1208`
   - **Root cause:** Sets `er->localgenerated = 1` unconditionally without checking `ea->rc == E_FOUND`.
 
