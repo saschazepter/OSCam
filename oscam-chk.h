@@ -35,6 +35,7 @@ int32_t chk_bcaid(ECM_REQUEST *er, CAIDTAB *ctab);
 int32_t chk_is_null_CW(uint8_t cw[]);
 int8_t is_halfCW_er(ECM_REQUEST *er);
 int8_t chk_halfCW(ECM_REQUEST *er, const uint8_t *cw, size_t cw_len);
+void normalize_halfCW(ECM_REQUEST *er, uint8_t *cw, size_t cw_len);
 int8_t is_fullCW_er(ECM_REQUEST *er);
 int8_t chk_fullCW(ECM_REQUEST *er, const uint8_t *cw, size_t cw_len);
 int32_t chk_is_null_nodeid(uint8_t node_id[]);

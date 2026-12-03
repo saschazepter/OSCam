@@ -70,7 +70,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - **VideoGuard2 `ins42`:** Dropped from `globals.h`, `oscam-config-reader.c` (leaving stray `"ins42"` in `hw_only_settings[]` at line 1424), `reader-videoguard2.c`, `module-webif.c`, and `webif/readerconfig/readerconfig_hwreader_videoguard.html`.
   - **Fix direction:** Restore upstream `master` code for all three.
 
-- [ ] **10. `chk_halfCW()` refactor broke VideoGuard `0xF0` normalization**
+- [x] **10. `chk_halfCW()` refactor broke VideoGuard `0xF0` normalization**
   - **Location:** `oscam-chk.c:1249-1277`, `module-cacheex.c:1554-1629`
   - **Root cause:** Clearing `tmp[15] = 0` on a local copy leaves `er->cw[15] == 0xF0`. Immediately afterward, `chk_is_fakecw_entropy(er->cw)` sees both halves non-zero, misclassifies the valid HALF CW as a low-entropy FULL CW (`H2 ≈ 0.54`), marks it `cw_dont_use`, auto-blocklists the valid source node, and splits `ht_cw` deduplication.
   - **Fix direction:** Normalize `er->cw[15] = 0x00` (when `is_halfCW_er(er) && get_odd_even(er) == EVEN_FLAG && er->cw[15] == F0_MARKER`) in the CacheEX/reader normalization step before entropy checks and `add_cache()`.

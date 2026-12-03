@@ -1595,6 +1595,7 @@ crcdefaultcheckclient: ;
 		}
 		return 0;
 	}
+	normalize_halfCW(er, er->cw, sizeof(er->cw));
 
 #ifdef CS_CACHEEX_AIO
 	if (cfg.cacheex_block_fakecws_entropy)

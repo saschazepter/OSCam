@@ -1276,6 +1276,16 @@ int8_t chk_halfCW(ECM_REQUEST *er, const uint8_t *cw, size_t cw_len)
 	return 0;
 }
 
+void normalize_halfCW(ECM_REQUEST *er, uint8_t *cw, size_t cw_len)
+{
+	if (!er || !cw || cw_len < CW_LEN) { return; }
+	if (!is_halfCW_er(er)) { return; }
+	if (get_odd_even(er) == EVEN_FLAG && cw[15] == F0_MARKER)
+	{
+		cw[15] = 0x00;
+	}
+}
+
 /**
  * Check for ecm request that expects FULL CW format
  */
