@@ -8791,12 +8791,14 @@ static bool cacheex_nodeid_change_detected(const struct s_client *cl)
 static void cacheex_reset_nodeid_changes(void)
 {
 	struct s_client *cl;
+	cs_readlock(__func__, &clientlist_lock);
 	for (cl = first_client; cl; cl = cl->next)
 	{
 		SAFE_MUTEX_LOCK(&cl->thread_lock);
 		cl->cxnodeid_changer_detected = 0;
 		SAFE_MUTEX_UNLOCK(&cl->thread_lock);
 	}
+	cs_readunlock(__func__, &clientlist_lock);
 }
 #endif
 

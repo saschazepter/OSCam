@@ -48,7 +48,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
     - Previously `saveemm()` was `static` and only called after `do_emm()` validated `SCT_LEN(ep->emm)`. Now exposed via `send_EMM()`, `saveemm()` computes `int32_t emm_length = SCT_LEN(ep->emm)` (up to 4098 bytes) without bounds-checking against `sizeof(ep->emm)` (512) or `ep->emmlen`, causing up to 3586 bytes of heap over-read into EMM log files.
   - **Fix direction:** Call `saveemm()` before `add_job()` (or on a copy, and only if `add_job()` succeeds / or log from the reader EMM path) and validate `emm_length <= (int32_t)sizeof(ep->emm)` and `emm_length <= ep->emmlen` inside `saveemm()`.
 
-- [ ] **7. Unlocked `first_client` traversal in `cacheex_reset_nodeid_changes()`**
+- [x] **7. Unlocked `first_client` traversal in `cacheex_reset_nodeid_changes()`**
   - **Location:** `module-webif.c:8787-8796`
   - **Root cause:** Walks `first_client->next` and locks `cl->thread_lock` without holding `cs_readlock(__func__, &clientlist_lock)`.
   - **Fix direction:** Wrap traversal in `cs_readlock` / `cs_readunlock` on `clientlist_lock`.
