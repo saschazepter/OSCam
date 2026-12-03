@@ -1622,25 +1622,28 @@ int32_t send_dcw(struct s_client *client, ECM_REQUEST *er)
 	}
 
 	// 48/64bit cw log
-	uint8_t cw4864bit = 64;
-	uint8_t n, csum;
-	uint8_t hit = 0;
-	uint8_t oe = checkCWpart(er->cw, 0) ? 0 : 8;
-
-	for(n = 0; n < 8; n += 4)
+	if (er->rc < E_NOTFOUND)
 	{
-		csum = ((er->cw[n + oe] + er->cw[n + oe + 1] + er->cw[n + oe + 2]) & 0xff);
-		if(er->cw[n + oe + 3] == csum)
+		uint8_t cw4864bit = 64;
+		uint8_t n, csum;
+		uint8_t hit = 0;
+		uint8_t oe = checkCWpart(er->cw, 0) ? 0 : 8;
+
+		for(n = 0; n < 8; n += 4)
 		{
-			hit++;
+			csum = ((er->cw[n + oe] + er->cw[n + oe + 1] + er->cw[n + oe + 2]) & 0xff);
+			if(er->cw[n + oe + 3] == csum)
+			{
+				hit++;
+			}
 		}
-	}
-	if(hit > 1)
-	{
-		cw4864bit = 48;
-	}
+		if(hit > 1)
+		{
+			cw4864bit = 48;
+		}
 
-	append_reason(sreason, sizeof(sreason), &cx2, " [%u]", cw4864bit);
+		append_reason(sreason, sizeof(sreason), &cx2, " [%u]", cw4864bit);
+	}
 
 #endif
 
@@ -3988,7 +3991,8 @@ int32_t format_ecm(ECM_REQUEST *ecm, char *result, size_t size)
 		return ecmfmt(result, size, ecm->caid, ecm->onid, ecm->prid, ecm->chid, ecm->pid, ecm->srvid, ecm->ecmlen, ecmd5hex, csphash, cwhex, 0,
 		hop, payload, tier);
 	}
-#endif
+#else
 		return ecmfmt(result, size, ecm->caid, ecm->onid, ecm->prid, ecm->chid, ecm->pid, ecm->srvid, ecm->ecmlen, ecmd5hex, csphash, cwhex, 0,
 		((ecm->selected_reader && ecm->selected_reader->currenthops) ? ecm->selected_reader->currenthops : 0), payload, tier);
+#endif
 }

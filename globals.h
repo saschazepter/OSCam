@@ -2687,7 +2687,6 @@ struct s_config
 	CECSPVALUETAB	cacheex_filter_caidtab;
 	CECSPVALUETAB	cacheex_filter_caidtab_aio;
 	group_t			cacheex_push_lg_groups;
-#endif
 	uint8_t			cacheex_block_fakecws_entropy;
 	float			cacheex_block_fakecws_entropy_half;
 	float			cacheex_block_fakecws_entropy_full;
@@ -2718,6 +2717,7 @@ struct s_config
 	uint8_t         cacheex_nodeid_change_detect;   // enable/disable node id change detection
 	int32_t         cacheex_nodeid_check_time;      // timeframe to check for node id changes
 	int32_t         cacheex_nodeid_display_time;    // duration in hours to display node ID changes in red
+#endif
 #endif
 
 #ifdef CW_CYCLE_CHECK

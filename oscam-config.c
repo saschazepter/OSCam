@@ -885,17 +885,17 @@ int32_t init_fakecws(void)
 		}
 	}
 
+	if(bad_length || bad_chars || bad_checksum)
+	{
+		cs_log("oscam.fakecws summary: %u skipped bad length, %u skipped invalid chars, %u loaded with invalid checksum",
+				bad_length, bad_chars, bad_checksum);
+	}
+
 	if(!have_fakecw)
 	{
 		NULLFREE(token);
 		fclose(fp);
 		return 0;
-	}
-
-	if(bad_length || bad_chars || bad_checksum)
-	{
-		cs_log("oscam.fakecws summary: %u skipped bad length, %u skipped invalid chars, %u loaded with invalid checksum",
-				bad_length, bad_chars, bad_checksum);
 	}
 
 	for(i = 0; i < 0x100; i++)

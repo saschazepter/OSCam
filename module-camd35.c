@@ -918,7 +918,9 @@ static int32_t camd35_client_init(struct s_client *cl)
 	}
 
 #ifdef CS_CACHEEX_AIO
+	SAFE_MUTEX_LOCK(&cl->thread_lock);
 	memset(cl->cxnodeid_last, 0x0, sizeof(cl->cxnodeid_last));
+	SAFE_MUTEX_UNLOCK(&cl->thread_lock);
 	if(!cl->c35_extmode)
 	{
 		camd35_send_extmode(cl, false);

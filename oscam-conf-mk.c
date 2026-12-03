@@ -1311,12 +1311,6 @@ char *mk_t_allowedtimeframe(struct s_auth *account)
 }
 
 #ifdef CS_CACHEEX_AIO
-static inline uint64_t cacheex_node_id(void *var)
-{
-	uint64_t *x = var;
-	return *x;
-}
-
 typedef struct autodetect_good_nodes {
 	node 				ht_agn_node;
 	uint64_t			count;

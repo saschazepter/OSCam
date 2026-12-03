@@ -177,7 +177,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
 
 ## Low — Warnings, Hot-Path Overhead & Hygiene
 
-- [ ] **30. Compiler warnings & minor cleanups**
+- [x] **30. Compiler warnings & minor cleanups**
   - `module-cw-cycle-check.c:85-97`: `should_drop_bad_cw()` triggers `-Wunused-function` when `CW_CYCLE_CHECK` is enabled without `CS_CACHEEX_AIO`; `case 2:` logs the drop twice (lines 93, 835).
   - `module-camd35.c:921`: unsynchronized `memset(cl->cxnodeid_last, ...)` on re-init.
   - `oscam-config.c:887-898`: early return skips `oscam.fakecws summary:` log if all lines were invalid.

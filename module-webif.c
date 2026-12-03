@@ -187,11 +187,19 @@ static bool append_service_label_dyn(char **dst, size_t *cap, const char *value)
 		(*dst)[0] = '\0';
 	}
 	const size_t len = cs_strlen(*dst);
-	if(len + add_len + 1 > *cap)
+	const size_t needed = len + add_len + 1;
+	if(needed > *cap)
 	{
-		size_t newcap = *cap ? (*cap * 2) : 64;
-		while(newcap < len + add_len + 1)
-			{ newcap *= 2; }
+		size_t newcap = *cap ? *cap : 64;
+		while(newcap < needed)
+		{
+			if(newcap > SIZE_MAX / 2)
+			{
+				newcap = needed;
+				break;
+			}
+			newcap *= 2;
+		}
 		if(!cs_realloc(dst, newcap))
 			{ return false; }
 		*cap = newcap;
@@ -7258,6 +7266,18 @@ static char *send_oscam_status(struct templatevars * vars, struct uriparams * pa
 		tpl_addVar(vars, TPLADD, "DISPLAYCACHEEXINFO", "hidden");
 		tpl_addVar(vars, TPLADD, "DISPLAYCACHEEXAIOINFO", "hidden");
 	}
+
+#ifdef CS_CACHEEX_AIO
+	tpl_addVar(vars, TPLADD, "STATUS_READERINFOBIT", tpl_getTpl(vars, "READERINFOAIOBIT"));
+	tpl_addVar(vars, TPLADD, "STATUS_USERINFOBIT", tpl_getTpl(vars, "USERINFOAIOBIT"));
+	tpl_addVar(vars, TPLADD, "STATUS_CACHEEXINFOBIT", tpl_getTpl(vars, "CACHEEXAIOINFOBIT"));
+#else
+	tpl_addVar(vars, TPLADD, "STATUS_READERINFOBIT", tpl_getTpl(vars, "READERINFOBIT"));
+	tpl_addVar(vars, TPLADD, "STATUS_USERINFOBIT", tpl_getTpl(vars, "USERINFOBIT"));
+#ifdef CS_CACHEEX
+	tpl_addVar(vars, TPLADD, "STATUS_CACHEEXINFOBIT", tpl_getTpl(vars, "CACHEEXINFOBIT"));
+#endif
+#endif
 
 #ifdef WITH_DEBUG
 	if(cfg.http_status_log)
