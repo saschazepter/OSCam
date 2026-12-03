@@ -976,6 +976,13 @@ static bool cache_should_save_fn(void *UNUSED(var))
 			|| cfg.cacheex_lg_only_tab.nfilts || cfg.cacheex_lg_only_in_aio_only > 0 || cfg.cacheex_localgenerated_only_in > 0
 			|| cfg.cacheex_localgenerated_only_in_caidtab.ctnum || cfg.cacheex_lg_only_in_tab.nfilts || cfg.cacheex_filter_caidtab.cevnum
 			|| cfg.cacheex_filter_caidtab_aio.cevnum || cfg.cacheex_nopushafter_tab.cvnum || cfg.waittime_block_start > 0 || cfg.waittime_block_time > 0
+			|| cfg.cacheex_block_nodes || cfg.cacheex_block_nodes_cw_block || cfg.cacheex_block_nodes_anywhere || cfg.cacheex_block_nodes_time
+			|| cfg.cacheex_block_nodes_list.cxnlnum || cfg.cacheex_wl_nodes_caid || cfg.cacheex_wl_nodes_caid_prio || cfg.cacheex_wl_nodes_caid_list.cxnlnum
+			|| cfg.cacheex_bl_nodes_caid || cfg.cacheex_bl_nodes_caid_list.cxnlnum || cfg.cacheex_bl_nodes_caid_anywhere || cfg.cacheex_bl_nodes_caid_autodetect
+			|| cfg.cacheex_bl_nodes_caid_limit != 10000 || cfg.cacheex_wl_nodes || cfg.cacheex_wl_nodes_list.cxnlnum || cfg.cacheex_drop_block_or_not_allowlisted
+			|| cfg.cacheex_global_maxhop || cfg.cacheex_maxhop || cfg.cacheex_maxhop_lg || cfg.cacheex_maxhop_per_caid.cvnum || cfg.cacheex_maxhop_lg_per_caid.cvnum
+			|| cfg.cacheex_nodeid_change_detect || cfg.cacheex_nodeid_check_time != 24 || cfg.cacheex_nodeid_display_time != 24
+			|| cfg.cacheex_cwcheck_disable_lg_prio
 #endif
 			|| cfg.max_hitcache_time != DEFAULT_MAX_HITCACHE_TIME || cfg.cacheex_wait_timetab.cevnum || cfg.cacheex_mode1_delay_tab.cvnum
 			|| cfg.cacheex_enable_stats > 0 || cfg.csp_port > 0 || IP_ISSET(cfg.csp_srvip) || cfg.csp.filter_caidtab.cevnum || cfg.csp.allow_request != 1
@@ -1034,10 +1041,10 @@ static const struct config_list cache_opts[] =
 	DEF_OPT_UINT8("cacheex_wl_nodes_caid_prio"        , OFS(cacheex_wl_nodes_caid_prio)            , 0),
 	DEF_OPT_FUNC("cacheex_wl_nodes_caid_list"         , OFS(cacheex_wl_nodes_caid_list)            , cacheex_wl_nodes_caid_list_fn),
 	DEF_OPT_UINT8("cacheex_bl_nodes_caid"             , OFS(cacheex_bl_nodes_caid)                 , 0),
+	DEF_OPT_UINT32("cacheex_bl_nodes_caid_limit"      , OFS(cacheex_bl_nodes_caid_limit)           , 10000),
 	DEF_OPT_FUNC("cacheex_bl_nodes_caid_list"         , OFS(cacheex_bl_nodes_caid_list)            , cacheex_bl_nodes_caid_list_fn),
 	DEF_OPT_UINT8("cacheex_bl_nodes_caid_anywhere"    , OFS(cacheex_bl_nodes_caid_anywhere)        , 0),
 	DEF_OPT_UINT8("cacheex_bl_nodes_caid_autodetect"  , OFS(cacheex_bl_nodes_caid_autodetect)      , 0),
-	DEF_OPT_UINT32("cacheex_bl_nodes_caid_limit"      , OFS(cacheex_bl_nodes_caid_limit)           , 10000),
 	DEF_OPT_UINT8("cacheex_wl_nodes"                  , OFS(cacheex_wl_nodes)                      , 0),
 	DEF_OPT_FUNC("cacheex_wl_nodes_list"              , OFS(cacheex_wl_nodes_list)                 , cacheex_wl_nodes_list_fn),
 	DEF_OPT_UINT8("cacheex_drop_block_or_not_allowlisted" , OFS(cacheex_drop_block_or_not_allowlisted) , 0),
@@ -1046,8 +1053,6 @@ static const struct config_list cache_opts[] =
 	DEF_OPT_INT8("cacheex_maxhop_lg"                  , OFS(cacheex_maxhop_lg)                     , 0),
 	DEF_OPT_FUNC("cacheex_maxhop_caid"                , OFS(cacheex_maxhop_per_caid)               , caidvaluetab_fn),
 	DEF_OPT_FUNC("cacheex_maxhop_lg_caid"             , OFS(cacheex_maxhop_lg_per_caid)            , caidvaluetab_fn),
-	DEF_OPT_FUNC("cw_min_time"                        , OFS(cw_min_time)                           , caidvaluetab_fn),
-	DEF_OPT_UINT8("cw_min_time_for_proxy"             , OFS(cw_min_time_for_proxy)                 , 0),
 	DEF_OPT_UINT8("cacheex_nodeid_change_detect"      , OFS(cacheex_nodeid_change_detect)          , 0),
 	DEF_OPT_INT32("cacheex_nodeid_check_time"         , OFS(cacheex_nodeid_check_time)             , 24),
 	DEF_OPT_INT32("cacheex_nodeid_display_time"       , OFS(cacheex_nodeid_display_time)           , 24),

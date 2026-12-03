@@ -87,7 +87,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
     - `cacheexaiobit.json:13-16` omit `##...##` delimiters (`"GOTLG"`, `"GOT_FIRST"`, `"GOTLG_FIRST"`, `"GOT_FIRST_ALL"`), and line 16 should reference `##GOT_FIRST_SUM##`.
     - `header.json:88` duplicates `"blocklist_size"` already emitted by `header_aio.json:11` (and emits `"blocklist_size":""` in non-AIO builds).
 
-- [ ] **13. Silent config data loss & duplicate/misordered `[cache]` options**
+- [x] **13. Silent config data loss & duplicate/misordered `[cache]` options**
   - **User Edit wipe:** `module-webif.c:4362-4375` never sets `CACHEEX_MAXHOP_CAID` / `CACHEEX_MAXHOP_LG_CAID`, so saving `user_edit.html` clears existing per-CAID maxhop settings.
   - **Duplicate options:** `oscam-config-global.c:971-972` and `1015-1016` register `cw_min_time` and `cw_min_time_for_proxy` twice in `cache_opts[]`.
   - **Missing `[cache]` save checks:** `oscam-config-global.c:933-955` (`cache_should_save_fn`) omits most new `[cache]` options (`cacheex_block_nodes*`, `cacheex_wl_nodes*`, `cacheex_bl_nodes_caid*`, `cacheex_drop_block_or_not_allowlisted`, `cacheex_global_maxhop`, `cacheex_maxhop*`, `cacheex_nodeid_*`, `cacheex_cwcheck_disable_lg_prio`).

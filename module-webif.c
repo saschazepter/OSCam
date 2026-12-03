@@ -4368,6 +4368,15 @@ static char *send_oscam_user_config_edit(struct templatevars *vars, struct uripa
 	tpl_printf(vars, TPLADD, "CACHEEX_MAXHOP", "%d", account->cacheex.maxhop);
 #ifdef CS_CACHEEX_AIO
 	tpl_printf(vars, TPLADD, "CACHEEX_MAXHOP_LG", "%d", account->cacheex.maxhop_lg);
+
+	value = mk_t_caidvaluetab(&account->cacheex.maxhop_per_caid);
+	tpl_addVar(vars, TPLADD, "CACHEEX_MAXHOP_CAID", value);
+	free_mk_t(value);
+
+	value = mk_t_caidvaluetab(&account->cacheex.maxhop_lg_per_caid);
+	tpl_addVar(vars, TPLADD, "CACHEEX_MAXHOP_LG_CAID", value);
+	free_mk_t(value);
+
 	tpl_printf(vars, TPLADD, "CACHEEX_MULTIPLIER", "%d", account->cacheex.cw_multiplier);
 
 	// cw_min_time
