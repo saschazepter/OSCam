@@ -192,7 +192,7 @@ Items are prioritized by severity and formatted as a checklist for incremental f
   - `oscam-cache.c:721, 730`: `cacheex_list_hop_nodeids(er)` called in the `else` branch when `D_CACHEEX` is **off**.
   - `oscam-chk.c:1391`: `cs_hexdump()` called unconditionally in `chk_is_fakecw_entropy()`.
 
-- [ ] **32. Unit test coverage**
+- [x] **32. Unit test coverage**
   - Add tests in `tests.c` for `strToFloatVal`, `chk_cacheex_nodelist*` / `mk_t_cacheex_nodes*`, `chk_halfCW` (`0xF0` + entropy), and `oscam.cachematch` parsing.
 
 ---

@@ -6,6 +6,8 @@
 #include "globals.h"
 
 #include "oscam-array.h"
+#include "oscam-chk.h"
+#include "oscam-conf.h"
 #include "oscam-string.h"
 #include "oscam-conf-chk.h"
 #include "oscam-conf-mk.h"
@@ -1505,7 +1507,205 @@ static int run_cache_matcher_tests(void)
 
 	return failures;
 }
+
+static int run_cacheex_nodelist_tests(void)
+{
+	int failures = 0;
+
+	printf("chk_cacheex_nodelist / mk_t_cacheex_nodes_list\n");
+	{
+		CX_NL nl;
+		memset(&nl, 0, sizeof(nl));
+		char *in = cs_strdup("12345X,18446744073709551615X,0X");
+		chk_cacheex_nodelist(in, &nl);
+		free(in);
+		char *out = mk_t_cacheex_nodes_list(&nl);
+		if (strcmp(out, "12345X,18446744073709551615X") != 0)
+		{
+			printf(" FAIL: nodelist round-trip got '%s'\n", out);
+			failures++;
+		}
+		free_mk_t(out);
+		cacheex_nodelist_clear(&nl);
+		out = mk_t_cacheex_nodes_list(&nl);
+		if (strcmp(out, "") != 0)
+		{
+			printf(" FAIL: cleared nodelist got '%s'\n", out);
+			failures++;
+		}
+		free_mk_t(out);
+	}
+
+	printf("chk_cacheex_nodelist_caid / mk_t_cacheex_nodes_caid_list\n");
+	{
+		CX_NL_CAID nlc;
+		memset(&nlc, 0, sizeof(nlc));
+		char *in = cs_strdup("098C:111X,222X;098D:333X;:444X,555X");
+		chk_cacheex_nodelist_caid(in, &nlc);
+		free(in);
+		char *out = mk_t_cacheex_nodes_caid_list(&nlc);
+		if (strcmp(out, "098C:111X,222X;098D:333X;444X,555X") != 0)
+		{
+			printf(" FAIL: nodelist_caid round-trip got '%s'\n", out);
+			failures++;
+		}
+		free_mk_t(out);
+
+		/* Re-parse serialized output to verify caid==0 preservation */
+		char *in2 = cs_strdup("098C:111X,222X;098D:333X;444X,555X");
+		chk_cacheex_nodelist_caid(in2, &nlc);
+		free(in2);
+		if (nlc.cxnlnum != 5 || nlc.cxnldata[3].caid != 0 || nlc.cxnldata[3].nodeid != 444
+			|| nlc.cxnldata[4].caid != 0 || nlc.cxnldata[4].nodeid != 555)
+		{
+			printf(" FAIL: nodelist_caid caid==0 re-parse mismatch\n");
+			failures++;
+		}
+		cacheex_nodelist_caid_clear(&nlc);
+	}
+
+	/* Clean up lists lazily initialized by chk_cacheex_nodelist */
+	ll_destroy_free_data(&cfg.ll_cacheex_blocklist);
+	ll_destroy_free_data(&cfg.ll_cacheex_whitelist);
+
+	return failures;
+}
 #endif
+
+static int run_strtofloat_tests(void)
+{
+	int failures = 0;
+	const float def = 2.5f;
+
+	printf("strToFloatVal\n");
+	struct {
+		const char *in;
+		float expected;
+	} cases[] = {
+		{ "1.5",      1.5f },
+		{ "2,25",     2.25f },
+		{ "0",        0.0f },
+		{ "-3.5",    -3.5f },
+		{ " 1.25 ",   1.25f },
+		{ "",         def },
+		{ "abc",      def },
+		{ "1.5xyz",   def },
+		{ "nan",      def },
+		{ "NaN",      def },
+		{ "inf",      def },
+		{ "-inf",     def },
+		{ "infinity", def },
+		{ "1e100",    def },
+		{ "-1e100",   def },
+	};
+
+	for (size_t i = 0; i < ARRAY_SIZE(cases); i++)
+	{
+		char *buf = cs_strdup(cases[i].in);
+		float got = strToFloatVal(buf, def);
+		free(buf);
+		if (got != cases[i].expected)
+		{
+			printf(" FAIL: strToFloatVal(\"%s\") = %f, expected %f\n", cases[i].in, got, cases[i].expected);
+			failures++;
+		}
+	}
+
+	return failures;
+}
+
+static int run_halfcw_tests(void)
+{
+	int failures = 0;
+	ECM_REQUEST er;
+
+	printf("chk_halfCW / normalize_halfCW");
+#ifdef CS_CACHEEX_AIO
+	printf(" / chk_is_fakecw_entropy");
+#endif
+	printf("\n");
+
+	/* VideoGuard EVEN HALF CW with 0xF0 marker in byte 15 */
+	memset(&er, 0, sizeof(er));
+	er.caid = 0x098C;
+	er.ecm[0] = 0x80; /* EVEN */
+	uint8_t vg_even_f0[16] = {
+		0x13, 0x57, 0x9B, 0xDF, 0x24, 0x68, 0xAC, 0xE1,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF0
+	};
+	if (!chk_halfCW(&er, vg_even_f0, sizeof(vg_even_f0)))
+	{
+		printf(" FAIL: VideoGuard EVEN HALF CW with 0xF0 should pass chk_halfCW\n");
+		failures++;
+	}
+	normalize_halfCW(&er, vg_even_f0, sizeof(vg_even_f0));
+	if (vg_even_f0[15] != 0x00)
+	{
+		printf(" FAIL: normalize_halfCW did not clear byte 15 (0x%02X)\n", vg_even_f0[15]);
+		failures++;
+	}
+
+	/* Wrong half (EVEN ECM with ODD half populated) must fail */
+	uint8_t vg_wrong_half[16] = {
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0x13, 0x57, 0x9B, 0xDF, 0x24, 0x68, 0xAC, 0xE1
+	};
+	if (chk_halfCW(&er, vg_wrong_half, sizeof(vg_wrong_half)))
+	{
+		printf(" FAIL: wrong half should fail chk_halfCW\n");
+		failures++;
+	}
+
+	/* Non-VideoGuard CAID must not strip 0xF0 */
+	er.caid = 0x1830;
+	uint8_t full_cw[16] = {
+		0x13, 0x57, 0x9B, 0xDF, 0x24, 0x68, 0xAC, 0xE1,
+		0x31, 0x75, 0xB9, 0xFD, 0x42, 0x86, 0xCA, 0xF0
+	};
+	normalize_halfCW(&er, full_cw, sizeof(full_cw));
+	if (full_cw[15] != 0xF0)
+	{
+		printf(" FAIL: non-VideoGuard byte 15 should not be modified\n");
+		failures++;
+	}
+
+#ifdef CS_CACHEEX_AIO
+	float saved_half = cfg.cacheex_block_fakecws_entropy_half;
+	float saved_full = cfg.cacheex_block_fakecws_entropy_full;
+	cfg.cacheex_block_fakecws_entropy_half = 2.5f;
+	cfg.cacheex_block_fakecws_entropy_full = 3.0f;
+
+	/* Normalized high-entropy HALF CW must pass entropy check */
+	if (chk_is_fakecw_entropy(vg_even_f0))
+	{
+		printf(" FAIL: normalized high-entropy HALF CW falsely flagged as low entropy\n");
+		failures++;
+	}
+
+	/* Low-entropy HALF CW must be flagged */
+	uint8_t low_half[16] = {
+		0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+	};
+	if (!chk_is_fakecw_entropy(low_half))
+	{
+		printf(" FAIL: low-entropy HALF CW should be flagged\n");
+		failures++;
+	}
+
+	/* High-entropy FULL CW must pass */
+	if (chk_is_fakecw_entropy(full_cw))
+	{
+		printf(" FAIL: high-entropy FULL CW falsely flagged as low entropy\n");
+		failures++;
+	}
+
+	cfg.cacheex_block_fakecws_entropy_half = saved_half;
+	cfg.cacheex_block_fakecws_entropy_full = saved_full;
+#endif
+
+	return failures;
+}
 
 int run_all_tests(void)
 {
@@ -1762,8 +1962,11 @@ int run_all_tests(void)
 	failures += run_parser_test(&caidtab_test);
 
 	failures += run_crypto_tests();
+	failures += run_strtofloat_tests();
+	failures += run_halfcw_tests();
 #ifdef CS_CACHEEX_AIO
 	failures += run_cache_matcher_tests();
+	failures += run_cacheex_nodelist_tests();
 #endif
 
 	printf("Summary: %d failure(s)\n", failures);
