@@ -9,9 +9,7 @@
 #include "oscam-work.h"
 #include "module-dvbapi.h"
 #ifdef WITH_SSL
-#include <openssl/crypto.h>
-#include <openssl/ssl.h>
-#include <openssl/err.h>
+#include "oscam-ssl.h"
 #endif
 
 typedef struct
@@ -24,8 +22,8 @@ typedef struct
 	LLIST *ecm_q;
 	LLIST *ignored_contexts;
 #ifdef WITH_SSL
-	SSL_CTX *ssl_context;
-	SSL *ssl_handle;
+	oscam_ssl_conf_t *ssl_conf;
+	oscam_ssl_t *ssl;
 #endif
 } s_ghttp;
 
@@ -42,16 +40,16 @@ static int32_t _ghttp_post_ecmdata(struct s_client *client, ECM_REQUEST *er);
 #ifdef WITH_SSL
 static void _ssl_cleanup_handle(s_ghttp *context, bool do_shutdown)
 {
-	if(!context || !context->ssl_handle)
+	if(!context || !context->ssl)
 	{
 		return;
 	}
 	if(do_shutdown)
 	{
-		SSL_shutdown(context->ssl_handle);
+		oscam_ssl_close_notify(context->ssl);
 	}
-	SSL_free(context->ssl_handle);
-	context->ssl_handle = NULL;
+	oscam_ssl_free(context->ssl);
+	context->ssl = NULL;
 }
 
 static bool _ssl_connect(struct s_client *client, int32_t fd)
@@ -62,41 +60,21 @@ static bool _ssl_connect(struct s_client *client, int32_t fd)
 
 	cs_log_dbg(D_CLIENT, "%s: trying ssl...", client->reader->label);
 
-	context->ssl_handle = SSL_new(context->ssl_context);
-	if(context->ssl_handle == NULL)
+	context->ssl = oscam_ssl_new(context->ssl_conf, fd);
+	if(context->ssl == NULL)
 	{
-		ERR_print_errors_fp(stderr);
-#if OPENSSL_VERSION_NUMBER < 0x1010005fL
-		ERR_remove_state(0);
-#endif
+		cs_log("%s: oscam_ssl_new failed", client->reader->label);
 		return false;
 	}
-	if(!SSL_set_fd(context->ssl_handle, fd))
+	if(oscam_ssl_handshake(context->ssl) != OSCAM_SSL_OK)
 	{
-		ERR_print_errors_fp(stderr);
-#if OPENSSL_VERSION_NUMBER < 0x1010005fL
-		ERR_remove_state(0);
-#endif
-		_ssl_cleanup_handle(context, false);
-		return false;
-	}
-	if(SSL_connect(context->ssl_handle) != 1)
-	{
-		ERR_print_errors_fp(stderr);
-#if OPENSSL_VERSION_NUMBER < 0x1010005fL
-		ERR_remove_state(0);
-#endif
+		cs_log("%s: SSL handshake failed", client->reader->label);
 		_ssl_cleanup_handle(context, false);
 		return false;
 	}
 
-	if(context->ssl_handle)
-	{
-		cs_log_dbg(D_CLIENT, "%s: ssl established", client->reader->label);
-		return true;
-	}
-
-	return false;
+	cs_log_dbg(D_CLIENT, "%s: ssl established", client->reader->label);
+	return true;
 }
 #endif
 
@@ -130,9 +108,9 @@ static int32_t ghttp_connect(struct s_client *cl)
 	if(cl->reader->ghttp_use_ssl)
 	{
 #ifdef WITH_SSL
-		if(context->ssl_context == NULL)
+		if(context->ssl_conf == NULL)
 		{
-			network_tcp_connection_close(cl->reader, "ssl context missing");
+			network_tcp_connection_close(cl->reader, "ssl conf missing");
 			return -1;
 		}
 
@@ -204,13 +182,11 @@ int32_t ghttp_client_init(struct s_client *cl)
 #ifdef WITH_SSL
 		if(cl->reader->ghttp_use_ssl)
 		{
-			context->ssl_context = SSL_CTX_new(SSLv23_client_method());
-			if(context->ssl_context == NULL)
+			oscam_ssl_global_init();
+			context->ssl_conf = oscam_ssl_conf_build(OSCAM_SSL_MODE_DEFAULT);
+			if(context->ssl_conf == NULL)
 			{
-				ERR_print_errors_fp(stderr);
-#if OPENSSL_VERSION_NUMBER < 0x1010005fL
-				ERR_remove_state(0);
-#endif
+				cs_log("%s: SSL conf creation failed", cl->reader->label);
 				ll_destroy(&context->ecm_q);
 				ll_destroy_data(&context->post_contexts);
 				ll_destroy_data(&context->ignored_contexts);
@@ -266,11 +242,11 @@ static int32_t ghttp_send_int(struct s_client *client, uint8_t *buf, int32_t l)
 #ifdef WITH_SSL
 	if(client->reader->ghttp_use_ssl)
 	{
-		if(!context->ssl_handle)
+		if(!context->ssl)
 		{
 			return -1;
 		}
-		ret = SSL_write(context->ssl_handle, buf, l);
+		ret = oscam_ssl_write(context->ssl, buf, l);
 		if(ret <= 0)
 		{
 			_ssl_cleanup_handle(context, false);
@@ -319,11 +295,11 @@ static int32_t ghttp_recv_int(struct s_client *client, uint8_t *buf, int32_t l)
 	if(client->reader->ghttp_use_ssl)
 	{
 #ifdef WITH_SSL
-		if(!context->ssl_handle)
+		if(!context->ssl)
 		{
 			return -1;
 		}
-		n = SSL_read(context->ssl_handle, buf, l);
+		n = oscam_ssl_read(context->ssl, buf, l);
 #endif
 	}
 	else
@@ -875,10 +851,10 @@ static void ghttp_cleanup(struct s_client *client)
 
 #ifdef WITH_SSL
 		_ssl_cleanup_handle(context, client->pfd > 0);
-		if(context->ssl_context)
+		if(context->ssl_conf)
 		{
-			SSL_CTX_free(context->ssl_context);
-			context->ssl_context = NULL;
+			oscam_ssl_conf_free(context->ssl_conf);
+			context->ssl_conf = NULL;
 		}
 #endif
 		pthread_mutex_destroy(&context->conn_mutex);
