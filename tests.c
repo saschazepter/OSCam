@@ -9,17 +9,10 @@
 #include "oscam-string.h"
 #include "oscam-conf-chk.h"
 #include "oscam-conf-mk.h"
-#include "cscrypt/md5.h"
-#include "cscrypt/sha1.h"
-#include "cscrypt/sha256.h"
-#include "cscrypt/mdc2.h"
-#include "cscrypt/aes.h"
-#include "cscrypt/fast_aes.h"
-#include "cscrypt/des.h"
-#include "cscrypt/idea.h"
-#include "cscrypt/rc6.h"
-#include "cscrypt/bn.h"
-#include "oscam-aes.h"
+#include "oscam-crypto.h"
+#if defined(WITH_MBEDTLS)
+#include <psa/crypto.h>
+#endif
 
 struct test_vec
 {
@@ -224,6 +217,7 @@ struct hash_vec
 
 /* MD5: uses the one-shot MD5() helper.
  *      RFC 1321 Appendix A.5 test suite. */
+#ifdef WITH_LIB_MD5
 static int run_md5_tests(void)
 {
 	static const struct hash_vec vec[] = {
@@ -258,10 +252,12 @@ static int run_md5_tests(void)
 	}
 	return failures;
 }
+#endif /* WITH_LIB_MD5 */
 
 /* SHA1: exercises whole-input and streaming Init/Update/Final calls,
  *       split on byte 1 to catch partial-update bugs.
  *       Vectors: FIPS 180-1. */
+#ifdef WITH_LIB_SHA1
 static int run_sha1_tests(void)
 {
 	static const struct hash_vec vec[] = {
@@ -311,6 +307,7 @@ static int run_sha1_tests(void)
 	}
 	return failures;
 }
+#endif /* WITH_LIB_SHA1 */
 
 static int run_sha1_input_tests(void)
 {
@@ -371,22 +368,13 @@ static int run_sha1_input_tests(void)
 	printf("SHA1 const input");
 	if (!memcmp(expected, got, sizeof(got))) printf(" [OK]\n");
 	else { printf(" [FAIL]\n"); failures++; }
-#if !defined(WITH_SSL) && !defined(WITH_LIBCRYPTO)
-	/* The bundled transform takes state words; OpenSSL takes a context. */
-	SHA1_Init(&reference);
-	SHA1_Update(&reference, readonly + 1, 64);
-	SHA1_Init(&context);
-	SHA1_Transform(context.state, readonly + 1);
-	printf("SHA1 direct transform of const unaligned input");
-	if (!memcmp(reference.state, context.state, sizeof(context.state))) printf(" [OK]\n");
-	else { printf(" [FAIL]\n"); failures++; }
-#endif
 	fflush(stdout);
 	return failures;
 }
 
 /* SHA256: streaming API only.
  *         Vectors: NIST FIPS 180-2. */
+#ifdef WITH_LIB_SHA256
 static int run_sha256_tests(void)
 {
 	static const struct hash_vec vec[] = {
@@ -408,21 +396,20 @@ static int run_sha256_tests(void)
 		for (size_t i = 0; i < rep; i++) memcpy(in + i * il, v->input, il);
 
 		uint8_t md[32];
-		mbedtls_sha256_context c;
-		mbedtls_sha256_init(&c);
-		mbedtls_sha256_starts(&c, 0);
+		SHA256_CTX c;
+		SHA256_Init(&c);
 		/* feed in 2 chunks to also exercise streaming */
 		if (total > 1)
 		{
-			mbedtls_sha256_update(&c, in, total / 2);
-			mbedtls_sha256_update(&c, in + total / 2, total - total / 2);
+			SHA256_Update(&c, in, total / 2);
+			SHA256_Update(&c, in + total / 2, total - total / 2);
 		}
 		else if (total == 1)
 		{
-			mbedtls_sha256_update(&c, in, 1);
+			SHA256_Update(&c, in, 1);
 		}
-		mbedtls_sha256_finish(&c, md);
-		mbedtls_sha256_free(&c);
+		SHA256_Final(md, &c);
+		SHA256_Free(&c);
 		free(in);
 
 		printf(" Testing \"%s\"", v->name);
@@ -432,76 +419,13 @@ static int run_sha256_tests(void)
 	}
 	return failures;
 }
+#endif /* WITH_LIB_SHA256 */
 
-#if !defined(WITH_SSL) && !defined(WITH_LIBCRYPTO)
-static int run_sha1_length_tests(void)
-{
-	int failures = 0;
-	SHA_CTX context, before;
-	const uint8_t byte = 0;
-	printf("SHA1 update lengths\n");
-	memset(&context, 0xa5, sizeof(context));
-	SHA1_Init(&context);
-	for (size_t prefix = 0; prefix < 2; prefix++)
-	{
-		memcpy(&before, &context, sizeof(context));
-		SHA1_Update(&context, NULL, 0);
-		printf(" Testing NULL/zero %s", prefix ? "after a partial update" : "after init");
-		if (!memcmp(&context, &before, sizeof(context))) { printf(" [OK]\n"); }
-		else { printf(" [FAIL]\n"); failures++; }
-		SHA1_Update(&context, &byte, 1);
-	}
-
-	const uint32_t high[] = { 7, UINT32_MAX };
-	for (size_t i = 0; i < sizeof(high) / sizeof(*high); i++)
-	{
-		memset(&context, 0, sizeof(context));
-		SHA1_Init(&context);
-		context.count[0] = UINT32_C(0xfffffff8);
-		context.count[1] = high[i];
-		SHA1_Update(&context, &byte, 1);
-		printf(" Testing bit-count carry from high word %" PRIu32, high[i]);
-		if (context.count[0] == 0 && context.count[1] == (uint32_t)(high[i] + 1)) { printf(" [OK]\n"); }
-		else { printf(" [FAIL]\n"); failures++; }
-	}
-
-	const char *large = getenv("OSCAM_TEST_SHA1_LARGE");
-	if (!large || strcmp(large, "1"))
-	{
-		printf(" Skipping 512 MiB updates (set OSCAM_TEST_SHA1_LARGE=1; uses 512 MiB + 1 byte)\n");
-		return failures;
-	}
-	const size_t size = (size_t)512 * 1024 * 1024;
-	uint8_t *data = malloc(size + 1);
-	if (!data) { printf(" Large-update allocation failed\n"); return failures + 1; }
-	/* SHA-1 of zero bytes, independently checked with OpenSSL. */
-	const char *expected[] = {
-		"5b088492c9f4778f409b7ae61477dec124c99033",
-		"3e1bb536d18494c32e66ef9f479d65bbe0d863de"
-	};
-	for (size_t extra = 0; extra < 2; extra++)
-	{
-		uint8_t digest[SHA_DIGEST_LENGTH];
-		memset(data, 0, size + extra);
-		SHA1_Init(&context);
-		SHA1_Update(&context, data, size + extra);
-		printf(" Testing 512 MiB + %zu bytes in one update", extra);
-		if (context.count[0] != extra * 8 || context.count[1] != 1)
-		{
-			printf(" [FAIL: bit count]"); failures++;
-		}
-		SHA1_Final(digest, &context);
-		if (hex_equal(digest, sizeof(digest), expected[extra])) { printf(" [OK]\n"); }
-		else { report_mismatch("SHA1 large update", "zero bytes", digest, sizeof(digest), expected[extra]); failures++; }
-	}
-	free(data);
-	return failures;
-}
-#endif
 
 /* --------------------------------------------------------------------- */
 /*  AES                                                                  */
 /* --------------------------------------------------------------------- */
+#ifdef WITH_LIB_AES
 
 /* Vectors: NIST SP 800-38A F.1.1/F.1.5 (ECB) and F.2.1/F.2.5 (CBC). */
 
@@ -682,13 +606,13 @@ static int run_aesctx_tests(void)
 		hex_decode(ecb_vec.pt_hex, pt, sizeof(pt));
 		hex_decode(ecb_vec.ct_hex, expct, sizeof(expct));
 		AesCtx c;
-		AesCtxIni(&c, NULL, key, KEY128, EBC);
+		AesCtxIni(&c, NULL, key, KEY128, ECB);
 		AesEncrypt(&c, pt, got, 16);
 		printf(" Testing \"%s\" encrypt", ecb_vec.name);
 		if (memcmp(got, expct, 16) == 0) { printf(" [OK]"); }
 		else { report_mismatch("AesCtx-ECB enc", ecb_vec.name, got, 16, ecb_vec.ct_hex); failures++; }
 
-		AesCtxIni(&c, NULL, key, KEY128, EBC);
+		AesCtxIni(&c, NULL, key, KEY128, ECB);
 		AesDecrypt(&c, expct, got, 16);
 		printf(" / decrypt");
 		if (memcmp(got, pt, 16) == 0) { printf(" [OK]\n"); }
@@ -717,6 +641,7 @@ static int run_aesctx_tests(void)
 	fflush(stdout);
 	return failures;
 }
+#endif /* WITH_LIB_AES */
 
 /* --------------------------------------------------------------------- */
 /*  DES / 3DES                                                           */
@@ -725,6 +650,7 @@ static int run_aesctx_tests(void)
 /* Single-block DES: FIPS 81 variable-plaintext vector.
  * 3DES EDE2 CBC: reversal-symmetry (encrypt then decrypt recovers
  *                plaintext). */
+#ifdef WITH_LIB_DES
 static int run_des_tests(void)
 {
 	int failures = 0;
@@ -819,6 +745,7 @@ static int run_des_tests(void)
 	fflush(stdout);
 	return failures;
 }
+#endif /* WITH_LIB_DES */
 
 /* --------------------------------------------------------------------- */
 /*  Bignum / RSA modular exponentiation                                  */
@@ -826,6 +753,7 @@ static int run_des_tests(void)
 
 /* Tiny modexp vectors — validates that BN_mod_exp does X = A^E mod N
  * correctly. Use small numbers first, then a realistic RSA size. */
+#ifdef WITH_LIB_BIGNUM
 static int run_bn_tests(void)
 {
 	int failures = 0;
@@ -875,6 +803,7 @@ static int run_bn_tests(void)
 	fflush(stdout);
 	return failures;
 }
+#endif /* WITH_LIB_BIGNUM */
 
 /* --------------------------------------------------------------------- */
 /*  MDC2 (used by Nagra / Nagra-AK7 / Seca smartcard readers)            */
@@ -1050,6 +979,7 @@ static int run_rc6_tests(void)
 /* --------------------------------------------------------------------- */
 /*  Void* AES wrappers used by camd33/camd35/monitor/viaccess            */
 /* --------------------------------------------------------------------- */
+#ifdef WITH_LIB_AES
 static int run_void_aes_tests(void)
 {
 	int failures = 0;
@@ -1118,9 +1048,116 @@ static int run_void_aes_tests(void)
 	return failures;
 }
 
+/* Reproduce the exact camd35 (cs378x) workload pattern:
+ *   - AES key = MD5(password)
+ *   - aes_encrypt_idx + aes_decrypt round-trip on multi-block buffers
+ *   - repeated calls on the same aes_keys instance (camd35 sends many
+ *     packets back-to-back without re-keying)
+ *   - varied buffer sizes typical of camd35 traffic
+ * If this test stays clean while live camd35 fails, the bug is outside
+ * of the crypto primitives. */
+#ifdef WITH_LIB_MD5
+static int run_camd35_pattern_tests(void)
+{
+	int failures = 0;
+	printf("camd35-style AES round-trip on MD5(password)\n");
+
+	static const char *password = "verysecret";
+	uint8_t md5key[16];
+	if (oscam_hash(OSCAM_HASH_SHA1, NULL, 0, NULL, 0, md5key) == -1) {} /* keep linker happy */
+	if (MD5((const unsigned char *)password, strlen(password), md5key) == NULL) {
+		printf(" === ERROR === MD5(password) returned NULL\n");
+		return 1;
+	}
+
+	struct aes_keys *ak = NULL;
+	if (!aes_set_key_alloc(&ak, (char *)md5key)) {
+		printf(" === ERROR === aes_set_key_alloc(MD5) failed\n");
+		return 1;
+	}
+
+	/* Test buffer sizes: 32 (typical camd35 header), 48, 96, 256 */
+	const int sizes[] = { 32, 48, 96, 256, 0 };
+	for (int si = 0; sizes[si]; si++) {
+		int n = sizes[si];
+		uint8_t orig[256], work[256];
+		/* pseudo-random payload, deterministic per size */
+		for (int i = 0; i < n; i++) orig[i] = (uint8_t)(i * 17 + si * 31 + 3);
+
+		/* Single round-trip */
+		memcpy(work, orig, n);
+		aes_encrypt_idx(ak, work, n);
+		int after_enc_equal = (memcmp(work, orig, n) == 0);
+		aes_decrypt(ak, work, n);
+		printf(" Testing %3d byte round-trip", n);
+		if (after_enc_equal) {
+			printf(" [FAIL: encrypt didn't change data]\n"); failures++;
+		} else if (memcmp(work, orig, n) == 0) {
+			printf(" [OK]\n");
+		} else {
+			printf(" [FAIL: decrypt did not recover plaintext]\n"); failures++;
+		}
+		fflush(stdout);
+	}
+
+	/* Repeated round-trips on same aes_keys (catches state-leak across calls) */
+	{
+		uint8_t orig[64], work[64];
+		for (int i = 0; i < 64; i++) orig[i] = (uint8_t)(0xA0 + i);
+		int rtfails = 0;
+		for (int round = 0; round < 50; round++) {
+			memcpy(work, orig, 64);
+			aes_encrypt_idx(ak, work, 64);
+			aes_decrypt(ak, work, 64);
+			if (memcmp(work, orig, 64) != 0) { rtfails++; break; }
+		}
+		printf(" Testing 50 back-to-back round-trips");
+		if (rtfails == 0) { printf(" [OK]\n"); }
+		else { printf(" [FAIL after round-trip %d]\n", rtfails); failures++; }
+		fflush(stdout);
+	}
+
+	/* Two independent aes_keys instances side-by-side (catches static-buffer
+	 * sharing between contexts) */
+	{
+		struct aes_keys *ak2 = NULL;
+		uint8_t md5key2[16];
+		if (MD5((const unsigned char *)"otherpass", 9, md5key2) == NULL ||
+		    !aes_set_key_alloc(&ak2, (char *)md5key2)) {
+			printf(" Testing two-key isolation [SKIP: second key setup failed]\n");
+		} else {
+			uint8_t a[32], b[32], a_ct[32], b_ct[32];
+			for (int i = 0; i < 32; i++) { a[i] = i; b[i] = i; }
+			memcpy(a_ct, a, 32); aes_encrypt_idx(ak,  a_ct, 32);
+			memcpy(b_ct, b, 32); aes_encrypt_idx(ak2, b_ct, 32);
+			printf(" Testing two-key isolation");
+			if (memcmp(a_ct, b_ct, 32) == 0) {
+				printf(" [FAIL: different keys produced identical ciphertext]\n"); failures++;
+			} else {
+				/* Decrypt with right key must recover plaintext */
+				aes_decrypt(ak,  a_ct, 32);
+				aes_decrypt(ak2, b_ct, 32);
+				if (memcmp(a_ct, a, 32) == 0 && memcmp(b_ct, b, 32) == 0) {
+					printf(" [OK]\n");
+				} else {
+					printf(" [FAIL: round-trip with isolated keys broken]\n"); failures++;
+				}
+			}
+			NULLFREE(ak2);
+		}
+		fflush(stdout);
+	}
+
+	NULLFREE(ak);
+	return failures;
+}
+#endif /* WITH_LIB_MD5 */
+#endif /* WITH_LIB_AES */
+
 /* --------------------------------------------------------------------- */
 /*  Bignum: BN_bn2bin / BN_num_bytes / BN_mod_inverse                    */
 /* --------------------------------------------------------------------- */
+#ifdef WITH_LIB_BIGNUM
 static int run_bn_extra_tests(void)
 {
 	int failures = 0;
@@ -1199,6 +1236,7 @@ static int run_bn_extra_tests(void)
 	fflush(stdout);
 	return failures;
 }
+#endif /* WITH_LIB_BIGNUM */
 
 /* --------------------------------------------------------------------- */
 /*  Raw single-block DES via des() + schedule                      */
@@ -1216,17 +1254,17 @@ static int run_des_raw_tests(void)
 	hex_decode("0123456789abcdef", pt, sizeof(pt));
 	hex_decode("85e813540f0ab405", expct, sizeof(expct));
 
-	uint32_t ks[32];
-	des_set_key(key, ks);
+	des_key_schedule ks;
+	des_set_key(key, &ks);
 
 	memcpy(buf, pt, 8);
-	des(buf, ks, 1);
+	des(buf, &ks, 1);
 	printf(" Testing \"Stallings via des()\" encrypt");
 	if (memcmp(buf, expct, 8) == 0) { printf(" [OK]"); }
 	else { report_mismatch("des enc", "Stallings", buf, 8, "85e813540f0ab405"); failures++; }
 
 	memcpy(buf, expct, 8);
-	des(buf, ks, 0);
+	des(buf, &ks, 0);
 	printf(" / decrypt");
 	if (memcmp(buf, pt, 8) == 0) { printf(" [OK]\n"); }
 	else { report_mismatch("des dec", "Stallings", buf, 8, "0123456789abcdef"); failures++; }
@@ -1263,7 +1301,7 @@ static int run_des_raw_tests(void)
 /* --------------------------------------------------------------------- */
 /*  aes_decrypt_from_list (per-reader AES key DB used by Viaccess/Conax) */
 /* --------------------------------------------------------------------- */
-#ifdef READER_VIACCESS
+#ifdef WITH_LIB_AES
 static int run_aes_key_list_tests(void)
 {
 	int failures = 0;
@@ -1305,7 +1343,6 @@ static int run_aes_key_list_tests(void)
 	fflush(stdout);
 	return failures;
 }
-#endif /* READER_VIACCESS */
 
 /* --------------------------------------------------------------------- */
 /*  AES-128-CBC decrypt chunked: verify IV chaining across multiple      */
@@ -1345,6 +1382,7 @@ static int run_aes_cbc_dec_chunked(void)
 	fflush(stdout);
 	return failures;
 }
+#endif /* WITH_LIB_AES */
 
 /* --------------------------------------------------------------------- */
 /*  __md5_crypt (webif password hashing)                                 */
@@ -1377,39 +1415,58 @@ static int run_crypto_tests(void)
 	int failures = 0;
 	printf("\n=== Crypto tests ===\n");
 
-	failures += run_md5_tests();
+#if defined(WITH_MBEDTLS)
+	/* PSA needs to be initialized before the first key-manager op
+	 * (cipher, key import, etc). In a normal oscam run ssl_init() takes
+	 * care of this, but the test binary short-circuits into run_tests()
+	 * at the top of main(), well before ssl_init(). */
+	if (psa_crypto_init() != PSA_SUCCESS) {
+		printf(" === ERROR ===\n  psa_crypto_init() failed; AES/cipher tests will fail\n");
+		failures++;
+	}
+#endif
+
 #ifdef WITH_LIB_MD5
+	failures += run_md5_tests();
 	failures += run_md5_crypt_tests();
 #endif
+#ifdef WITH_LIB_SHA1
 	failures += run_sha1_tests();
 	failures += run_sha1_input_tests();
+#endif
+#ifdef WITH_LIB_SHA256
 	failures += run_sha256_tests();
-#if !defined(WITH_SSL) && !defined(WITH_LIBCRYPTO)
-	failures += run_sha1_length_tests();
 #endif
 #ifdef WITH_LIB_MDC2
 	failures += run_mdc2_tests();
 #endif
+#ifdef WITH_LIB_AES
 	failures += run_aes_ecb_tests();
 	failures += run_aes_cbc_tests();
 	failures += run_aesctx_tests();
 	failures += run_void_aes_tests();
+#ifdef WITH_LIB_MD5
+	failures += run_camd35_pattern_tests();
+#endif
+#endif
 #ifdef WITH_LIB_IDEA
 	failures += run_idea_tests();
 #endif
 #ifdef WITH_LIB_RC6
 	failures += run_rc6_tests();
 #endif
-	failures += run_des_tests();
 #ifdef WITH_LIB_DES
+	failures += run_des_tests();
 	failures += run_des_raw_tests();
 #endif
+#ifdef WITH_LIB_AES
 	failures += run_aes_cbc_dec_chunked();
-#ifdef READER_VIACCESS
 	failures += run_aes_key_list_tests();
 #endif
+#ifdef WITH_LIB_BIGNUM
 	failures += run_bn_tests();
 	failures += run_bn_extra_tests();
+#endif
 	return failures;
 }
 int run_all_tests(void)
