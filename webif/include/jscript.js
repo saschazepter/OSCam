@@ -99,6 +99,20 @@ function fadeOutAndRemove($el, duration) {
 	}
 }
 
+function setTextIfChanged($el, val) {
+	var s = (val == null) ? '' : String(val);
+	if ($el.length && $el.text() !== s) {
+		$el.text(s);
+	}
+}
+
+function setAttrIfChanged($el, name, val) {
+	var s = (val == null) ? '' : String(val);
+	if ($el.length && $el.attr(name) !== s) {
+		$el.attr(name, s);
+	}
+}
+
 var beep = (function () {
 	var contextClass = (window.AudioContext ||
 						window.webkitAudioContext ||
@@ -609,14 +623,14 @@ $(function () {
  * General: Update page footer and failbannotifier
  */
 function updateFooter(data) {
-	$("#curtime").text(' ' + data.oscam.curdate + ' | ' + data.oscam.curtime + ' ');
-	$("#runtime").text(' ' + data.oscam.runtime);
-	$("#uptime").text(' ' + data.oscam.uptime);
+	setTextIfChanged($("#curtime"), ' ' + data.oscam.curdate + ' | ' + data.oscam.curtime + ' ');
+	setTextIfChanged($("#runtime"), ' ' + data.oscam.runtime);
+	setTextIfChanged($("#uptime"), ' ' + data.oscam.uptime);
 
 	var $fbSpan = $("#fbnotifier > span.span_notifier");
 	if ($fbSpan.length) {
 		if (data.oscam.failbannotifier > 0) {
-			$fbSpan.text(data.oscam.failbannotifier);
+			setTextIfChanged($fbSpan, data.oscam.failbannotifier);
 		}
 		else {
 			$fbSpan.remove();
@@ -980,13 +994,13 @@ function updateReaderpage(data) {
 			}
 		}
 		if (!is_nopoll('readercol10')) {
-			$(uid + " td.readercol10").text(item.stats.emmskipped);
+			setTextIfChanged($(uid + " td.readercol10"), item.stats.emmskipped);
 		}
 		if (!is_nopoll('readercol11')) {
-			$(uid + " td.readercol11").text(item.stats.emmblocked);
+			setTextIfChanged($(uid + " td.readercol11"), item.stats.emmblocked);
 		}
 		if (!is_nopoll('readercol12')) {
-			$(uid + " td.readercol12").text(item.stats.lbweight);
+			setTextIfChanged($(uid + " td.readercol12"), item.stats.lbweight);
 		}
 		if (!is_nopoll('readercol2')) {
 			var $rcol2 = $(uid + " td.readercol2");
@@ -1002,10 +1016,10 @@ function updateReaderpage(data) {
 						'src': rProtoSrc
 					}));
 				} else {
-					$rProtoImg.attr('title', rProtoTitle);
+					setAttrIfChanged($rProtoImg, 'title', rProtoTitle);
 				}
 			} else {
-				$rcol2.text(item.protocol);
+				setTextIfChanged($rcol2, item.protocol);
 			}
 
 			$rcol2.data('sort-value', item.protosort);
@@ -1247,7 +1261,7 @@ function addremoveSubheadline(remove, data, container, subheadline, type) {
 
 function fillStatus(list, type, data) {
 	list.forEach(function(key) {
-		$("#" + key).text(data.oscam[type][key]);
+		setTextIfChanged($("#" + key), data.oscam[type][key]);
 	});
 }
 
@@ -1273,7 +1287,7 @@ var first_run = 1;
 
 function updateSysinfo(data) {
 	fillStatus(["mem_cur_total", "mem_cur_free", "mem_cur_used", "mem_cur_buff", "mem_cur_cached", "mem_cur_totalsw", "mem_cur_freesw", "mem_cur_usedsw", "mem_cur_shared", "oscam_vmsize", "oscam_rsssize", "server_procs", "cpu_load_0", "cpu_load_1", "cpu_load_2"], "sysinfo", data);
-	$("#mem_cur_freem").attr('title', 'max Free: ' + data.oscam.sysinfo.mem_cur_freem + ' \n(incl. Buffer & Cached)');
+	setAttrIfChanged($("#mem_cur_freem"), 'title', 'max Free: ' + data.oscam.sysinfo.mem_cur_freem + ' \n(incl. Buffer & Cached)');
 	if (!first_run) {
 		fillStatus(["oscam_refresh", "oscam_cpu_user", "oscam_cpu_sys", "oscam_cpu_sum"], "sysinfo", data);
 	}
@@ -1428,7 +1442,7 @@ function updateStatuspage(data) {
 		} else if (!newrow && $row.attr('style')) {
 			$row.removeAttr('style');
 		}
-		$row.attr('class', item.type);
+		setAttrIfChanged($row, 'class', item.type);
 		$row.data('ecmhistory', item.request.ecmhistory);
 
 		// fix for anonymous newcamd-clients
@@ -1444,8 +1458,8 @@ function updateStatuspage(data) {
 						'src': 'image?i=IC_' + item.protoicon
 					}));
 				} else {
-					$anonCell9.attr('title', item.protocolext);
-					$anonCell9.text(item.protocol);
+					setAttrIfChanged($anonCell9, 'title', item.protocolext);
+					setTextIfChanged($anonCell9, item.protocol);
 				}
 			}
 
@@ -1477,8 +1491,8 @@ function updateStatuspage(data) {
 			var auSig = item.au + '|' + (item.aufmt || '');
 			if ($cell5.data('au-sig') !== auSig) {
 				if (item.au === '0') {
-					$cell5.text('OFF');
-					$cell5.attr('class', 'statuscol5 statuscol5OFF');
+					setTextIfChanged($cell5, 'OFF');
+					setAttrIfChanged($cell5, 'class', 'statuscol5 statuscol5OFF');
 				} else {
 					var auLabel = (item.au === '-1') ? 'ON' : 'ACTIVE';
 					var auClass = (item.au === '-1') ? 'statuscol5 statuscol5ON' : 'statuscol5 statuscol5ACTIVE';
@@ -1496,7 +1510,7 @@ function updateStatuspage(data) {
 					$cell5.empty().append(
 						$('<a class="tooltip" href="#">').text(auLabel).append($auSpan)
 					);
-					$cell5.attr('class', auClass);
+					setAttrIfChanged($cell5, 'class', auClass);
 				}
 				$cell5.data('au-sig', auSig);
 			}
@@ -1504,19 +1518,19 @@ function updateStatuspage(data) {
 
 		if (!is_nopoll('statuscol4')) {
 			var titleEnc = (item.type == 'c' || item.type == 'm') ? item.name_enc : item.rname_enc;
-			$cell4.attr('title', decodeFormComponent(titleEnc) + (item.desc ? '\n' + item.desc.replace('&#13;', '') : ''));
+			setAttrIfChanged($cell4, 'title', decodeFormComponent(titleEnc) + (item.desc ? '\n' + item.desc.replace('&#13;', '') : ''));
 		}
 		if (!is_nopoll('statuscol7')) {
-			$row.children("td.statuscol7").text(item.connection.ip);
+			setTextIfChanged($row.children("td.statuscol7"), item.connection.ip);
 		}
 		if (!is_nopoll('statuscol8')) {
-			$row.children("td.statuscol8").text(item.connection.port);
+			setTextIfChanged($row.children("td.statuscol8"), item.connection.port);
 		}
 		if (!is_nopoll('statuscol9')) {
-			$row.children("td.statuscol9").attr('title', item.protocolext);
+			setAttrIfChanged($row.children("td.statuscol9"), 'title', item.protocolext);
 		}
 		if (!is_nopoll('statuscol12')) {
-			$row.children("td.statuscol12").text(item.request.srvid + ':' + item.request.caid + '@' + item.request.provid);
+			setTextIfChanged($row.children("td.statuscol12"), item.request.srvid + ':' + item.request.caid + '@' + item.request.provid);
 		}
 
 		if (!is_nopoll('statuscol13')) {
@@ -1585,7 +1599,7 @@ function updateStatuspage(data) {
 		if (!is_nopoll('statuscol14')) {
 			var $cell14 = $row.children("td.statuscol14");
 			if ('hms'.indexOf(item.type) > (-1)) {
-				$cell14.text('');
+				setTextIfChanged($cell14, '');
 			} else {
 				var value = item.type == 'c' ? (item.request.answered ? item.request.answered + ' (' + item.request.msvalue + ' ms)' : '') : item.request.lbvalue;
 				if (data.oscam.lbdefined) {
@@ -1601,12 +1615,12 @@ function updateStatuspage(data) {
 						});
 						$cell14.empty().append($a14);
 					} else {
-						$a14.attr('href', href14);
-						$a14.attr('title', title14);
+						setAttrIfChanged($a14, 'href', href14);
+						setAttrIfChanged($a14, 'title', title14);
 					}
-					$a14.text(value);
+					setTextIfChanged($a14, value);
 				} else {
-					$cell14.text(value);
+					setTextIfChanged($cell14, value);
 				}
 			}
 		}
@@ -1625,7 +1639,7 @@ function updateStatuspage(data) {
 			if ($cell15.data('t-sig') !== col15Html) {
 				$cell15.html(col15Html).data('t-sig', col15Html);
 			}
-			$cell15.attr('title', col15Title);
+			setAttrIfChanged($cell15, 'title', col15Title);
 		}
 
 		if (!is_nopoll('statuscol16')) {
@@ -1697,7 +1711,7 @@ function updateStatuspage(data) {
 					break;
 				}
 
-				$cell16.attr('class', 'statuscol16 statuscol16' + item.connection.status);
+				setAttrIfChanged($cell16, 'class', 'statuscol16 statuscol16' + item.connection.status);
 				$cell16.data('s16-sig', s16Sig);
 			}
 		}
