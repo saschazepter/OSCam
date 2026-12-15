@@ -3,7 +3,7 @@
 #if defined(__linux__)
 #include <sys/syscall.h>
 #endif
-#if defined(WITH_SSL) || defined(WITH_LIBCRYPTO)
+#ifdef WITH_OPENSSL
 #include <openssl/opensslv.h>
 #include <openssl/opensslconf.h>
 /*

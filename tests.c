@@ -32,17 +32,10 @@
 #include "oscam-string.h"
 #include "oscam-conf-chk.h"
 #include "oscam-conf-mk.h"
-#include "cscrypt/md5.h"
-#include "cscrypt/sha1.h"
-#include "cscrypt/sha256.h"
-#include "cscrypt/mdc2.h"
-#include "cscrypt/aes.h"
-#include "cscrypt/fast_aes.h"
-#include "cscrypt/des.h"
-#include "cscrypt/idea.h"
-#include "cscrypt/rc6.h"
-#include "cscrypt/bn.h"
-#include "oscam-aes.h"
+#include "oscam-crypto.h"
+#if defined(WITH_MBEDTLS)
+#include <psa/crypto.h>
+#endif
 #ifdef WEBIF
 #include "oscam-net.h"
 #include "module-webif-lib.h"
@@ -2300,6 +2293,14 @@ static int run_webif_http_tests(void)
 int run_all_tests(void)
 {
 	int failures = 0;
+
+#if defined(WITH_MBEDTLS)
+	/* PSA needs to be initialized before the first key-manager op
+	 * (cipher, key import, etc). In a normal oscam run ssl_init() takes
+	 * care of this, but the test binary short-circuits into run_all_tests()
+	 * at the top of main(), well before ssl_init(). */
+	psa_crypto_init();
+#endif
 
 	failures += run_suite("config: parsers & formatters",  run_config_parser_tests);
 	failures += run_suite("config: mk_t formatting/leaks", run_mk_t_tests);
