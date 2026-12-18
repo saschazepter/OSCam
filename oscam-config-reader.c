@@ -1751,15 +1751,145 @@ void reload_readerdb(void)
 		cs_log("readerdb reload failed: keeping existing readers");
 		return;
 	}
-	struct s_reader *rdr;
+
+	int32_t cap = ll_count(configured_readers);
+	struct s_reader **old_list = NULL;
+	int8_t *saved_enable = NULL;
+	bool *stopped_flags = NULL;
+	bool *stop_attempted = NULL;
+	if(cap > 0)
+	{
+		if(!cs_malloc(&old_list, (size_t)cap * sizeof(*old_list)) ||
+		   !cs_malloc(&saved_enable, (size_t)cap * sizeof(*saved_enable)) ||
+		   !cs_malloc(&stopped_flags, (size_t)cap * sizeof(*stopped_flags)) ||
+		   !cs_malloc(&stop_attempted, (size_t)cap * sizeof(*stop_attempted)))
+		{
+			NULLFREE(old_list);
+			NULLFREE(saved_enable);
+			NULLFREE(stopped_flags);
+			NULLFREE(stop_attempted);
+			free_reader_list(&new_readers);
+			cs_log("readerdb reload aborted: out of memory");
+			return;
+		}
+	}
+
+	int32_t n = 0;
+	bool retired_all = true;
+	cs_readlock(__func__, &readerlist_lock);
 	LL_ITER itr = ll_iter_create(configured_readers);
+	struct s_reader *rdr;
 	while((rdr = ll_iter_next(&itr)))
 	{
-		// disable the current reader
-		rdr->enable = 0;
-		restart_cardreader(rdr,1);
+		if(n >= cap)
+		{
+			retired_all = false;
+			break;
+		}
+		if(!reader_cleanup_try_retire(rdr))
+		{
+			cs_log("readerdb reload aborted: reader %s is already retiring", rdr->label);
+			retired_all = false;
+			break;
+		}
+		old_list[n] = rdr;
+		saved_enable[n] = rdr->enable;
+		n++;
 	}
-	free_readerdb(); // release the old readerdb
-	configured_readers = new_readers;
+	cs_readunlock(__func__, &readerlist_lock);
+
+	bool all_stopped = retired_all;
+	int32_t i;
+	if(all_stopped)
+	{
+		for(i = 0; i < n; i++)
+		{
+			stop_attempted[i] = true;
+			// disable and wait for the current reader to stop cleanly
+			if(!stop_cardreader(old_list[i]))
+			{
+				cs_log("readerdb reload aborted: reader %s cleanup did not complete", old_list[i]->label);
+				all_stopped = false;
+				break;
+			}
+			stopped_flags[i] = true;
+		}
+	}
+
+	LLIST *old_readers = NULL;
+	if(all_stopped)
+	{
+		cs_writelock(__func__, &readerlist_lock);
+		int32_t seen = 0;
+		LL_ITER verify_itr = ll_iter_create(configured_readers);
+		while((rdr = ll_iter_next(&verify_itr)))
+		{
+			bool in_snapshot = false;
+			for(i = 0; i < n; i++)
+			{
+				if(old_list[i] == rdr)
+				{
+					in_snapshot = true;
+					break;
+				}
+			}
+			if(!in_snapshot)
+			{
+				cs_log("readerdb reload aborted: reader %s added concurrently", rdr->label);
+				all_stopped = false;
+				break;
+			}
+			seen++;
+		}
+		if(all_stopped && seen != n)
+		{
+			cs_log("readerdb reload aborted: configured_readers changed concurrently");
+			all_stopped = false;
+		}
+		if(all_stopped)
+		{
+			old_readers = configured_readers;
+			configured_readers = new_readers;
+		}
+		cs_writeunlock(__func__, &readerlist_lock);
+	}
+
+	if(!all_stopped)
+	{
+		for(i = 0; i < n; i++)
+		{
+			uint64_t restart_id = reader_cleanup_get_id(old_list[i]);
+			bool check_unowned = false;
+			bool arm_if_owned = false;
+			if(saved_enable[i])
+			{
+				old_list[i]->enable = saved_enable[i];
+				/* Any enabled reader that lost ownership during retirement (whether stopped
+				   by reload or via an overlapping async restart) must be restarted; any reader
+				   whose stop was attempted and timed out gets a deferred restart on late cleanup. */
+				check_unowned = true;
+				arm_if_owned = (stop_attempted[i] && !stopped_flags[i]);
+			}
+			bool restart_now = reader_cleanup_unretire_and_arm(old_list[i], check_unowned, arm_if_owned);
+			if(restart_now && restart_id)
+			{
+				restart_cardreader_by_id(restart_id);
+			}
+		}
+		NULLFREE(old_list);
+		NULLFREE(saved_enable);
+		NULLFREE(stopped_flags);
+		NULLFREE(stop_attempted);
+		free_reader_list(&new_readers);
+		return;
+	}
+
+	NULLFREE(old_list);
+	NULLFREE(saved_enable);
+	NULLFREE(stopped_flags);
+	NULLFREE(stop_attempted);
+
+	int32_t count = free_reader_list(&old_readers); // release the old readerdb
+	cs_log("readerdb %d readers freed", count);
 	init_cardreader(); // start the readers
 }

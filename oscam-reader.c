@@ -1343,8 +1343,10 @@ void cs_card_info(void)
 }
 
 
+static struct s_client *reader_cleanup_owner(struct s_reader *rdr);
+
 /* Adds a reader to the list of active readers so that it can serve ecms. */
-static void add_reader_to_active(struct s_reader *rdr)
+static void add_reader_to_active(struct s_reader *rdr, struct s_client *owner)
 {
 	struct s_reader *rdr2, *rdr_prv = NULL, *rdr_tmp = NULL;
 	int8_t at_first = 1;
@@ -1354,6 +1356,13 @@ static void add_reader_to_active(struct s_reader *rdr)
 
 	cs_writelock(__func__, &readerlist_lock);
 	cs_writelock(__func__, &clientlist_lock);
+
+	if(owner && reader_cleanup_owner(rdr) != owner)
+	{
+		cs_writeunlock(__func__, &clientlist_lock);
+		cs_writeunlock(__func__, &readerlist_lock);
+		return;
+	}
 
 	// search configured position:
 	LL_ITER it = ll_iter_create(configured_readers);
@@ -1449,40 +1458,297 @@ void remove_reader_from_active(struct s_reader *rdr)
 	cs_writeunlock(__func__, &readerlist_lock);
 }
 
+#define READER_CLEANUP_TIMEOUT_MS 4000
+
+static pthread_once_t reader_cleanup_once = PTHREAD_ONCE_INIT;
+static pthread_mutex_t reader_cleanup_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t reader_cleanup_cond;
+static uint64_t reader_cleanup_next_id = 0;
+
+static void reader_cleanup_cond_init(void)
+{
+	__cs_pthread_cond_init(__func__, &reader_cleanup_cond);
+}
+
+static struct s_client *reader_cleanup_owner(struct s_reader *rdr)
+{
+	if(!rdr) { return NULL; }
+	pthread_once(&reader_cleanup_once, reader_cleanup_cond_init);
+	SAFE_MUTEX_LOCK(&reader_cleanup_mutex);
+	struct s_client *cl = rdr->cleanup_client;
+	SAFE_MUTEX_UNLOCK(&reader_cleanup_mutex);
+	return cl;
+}
+
+uint64_t reader_cleanup_get_id(struct s_reader *rdr)
+{
+	if(!rdr) { return 0; }
+	pthread_once(&reader_cleanup_once, reader_cleanup_cond_init);
+	SAFE_MUTEX_LOCK(&reader_cleanup_mutex);
+	if(!rdr->cleanup_id)
+	{
+		rdr->cleanup_id = ++reader_cleanup_next_id;
+	}
+	uint64_t id = rdr->cleanup_id;
+	SAFE_MUTEX_UNLOCK(&reader_cleanup_mutex);
+	return id;
+}
+
+bool reader_cleanup_register(struct s_reader *rdr, struct s_client *cl)
+{
+	if(!rdr) { return false; }
+	pthread_once(&reader_cleanup_once, reader_cleanup_cond_init);
+	SAFE_MUTEX_LOCK(&reader_cleanup_mutex);
+	if(rdr->cleanup_retiring)
+	{
+		SAFE_MUTEX_UNLOCK(&reader_cleanup_mutex);
+		return false;
+	}
+	if(!rdr->cleanup_id)
+	{
+		rdr->cleanup_id = ++reader_cleanup_next_id;
+	}
+	rdr->cleanup_client = cl;
+	rdr->client = cl;
+	rdr->cleanup_restart_on_done = false;
+	SAFE_MUTEX_UNLOCK(&reader_cleanup_mutex);
+	return true;
+}
+
+bool reader_cleanup_try_retire(struct s_reader *rdr)
+{
+	if(!rdr) { return false; }
+	pthread_once(&reader_cleanup_once, reader_cleanup_cond_init);
+	SAFE_MUTEX_LOCK(&reader_cleanup_mutex);
+	bool acquired = !rdr->cleanup_retiring;
+	if(acquired)
+	{
+		rdr->cleanup_retiring = true;
+	}
+	SAFE_MUTEX_UNLOCK(&reader_cleanup_mutex);
+	return acquired;
+}
+
+void reader_cleanup_set_retiring(struct s_reader *rdr, bool retiring)
+{
+	if(!rdr) { return; }
+	pthread_once(&reader_cleanup_once, reader_cleanup_cond_init);
+	SAFE_MUTEX_LOCK(&reader_cleanup_mutex);
+	rdr->cleanup_retiring = retiring;
+	SAFE_MUTEX_UNLOCK(&reader_cleanup_mutex);
+}
+
+bool reader_cleanup_is_retiring(struct s_reader *rdr)
+{
+	if(!rdr) { return false; }
+	pthread_once(&reader_cleanup_once, reader_cleanup_cond_init);
+	SAFE_MUTEX_LOCK(&reader_cleanup_mutex);
+	bool retiring = rdr->cleanup_retiring;
+	SAFE_MUTEX_UNLOCK(&reader_cleanup_mutex);
+	return retiring;
+}
+
+static void reader_cleanup_clear_deferred_restart(struct s_reader *rdr)
+{
+	if(!rdr) { return; }
+	pthread_once(&reader_cleanup_once, reader_cleanup_cond_init);
+	SAFE_MUTEX_LOCK(&reader_cleanup_mutex);
+	rdr->cleanup_restart_on_done = false;
+	SAFE_MUTEX_UNLOCK(&reader_cleanup_mutex);
+}
+
+/* Atomically clears cleanup_retiring. When check_unowned is true and no owner
+   remains, returns true so the caller restarts immediately; when arm_if_owned
+   is true and an owner is still attached, arms deferred restart on late cleanup. */
+bool reader_cleanup_unretire_and_arm(struct s_reader *rdr, bool check_unowned, bool arm_if_owned)
+{
+	if(!rdr) { return false; }
+	pthread_once(&reader_cleanup_once, reader_cleanup_cond_init);
+	SAFE_MUTEX_LOCK(&reader_cleanup_mutex);
+	rdr->cleanup_retiring = false;
+	bool restart_now = false;
+	if(rdr->cleanup_client == NULL)
+	{
+		restart_now = check_unowned;
+	}
+	else if(arm_if_owned)
+	{
+		rdr->cleanup_restart_on_done = true;
+	}
+	SAFE_MUTEX_UNLOCK(&reader_cleanup_mutex);
+	return restart_now;
+}
+
+bool reader_cleanup_done(struct s_reader *rdr, struct s_client *cl)
+{
+	if(!rdr) { return false; }
+	pthread_once(&reader_cleanup_once, reader_cleanup_cond_init);
+	bool deferred_restart = false;
+	SAFE_MUTEX_LOCK(&reader_cleanup_mutex);
+	if(rdr->client == cl)
+	{
+		rdr->client = NULL;
+	}
+	if(rdr->cleanup_client == cl)
+	{
+		rdr->cleanup_client = NULL;
+		deferred_restart = (rdr->cleanup_restart_on_done && !rdr->cleanup_retiring);
+		rdr->cleanup_restart_on_done = false;
+		SAFE_COND_BROADCAST(&reader_cleanup_cond);
+	}
+	SAFE_MUTEX_UNLOCK(&reader_cleanup_mutex);
+	return deferred_restart;
+}
+
+/* Atomically removes rdr from first_active_reader and releases cleanup ownership
+   under readerlist_lock -> reader_cleanup_mutex so failed initial worker startup
+   never touches rdr after publishing cleanup completion or races add_reader_to_active(). */
+void reader_cleanup_abort_init(struct s_reader *rdr, struct s_client *cl)
+{
+	if(!rdr) { return; }
+	cs_writelock(__func__, &readerlist_lock);
+	struct s_reader *rdr2, *prv = NULL;
+	for(rdr2 = first_active_reader; rdr2; prv = rdr2, rdr2 = rdr2->next)
+	{
+		if(rdr2 == rdr)
+		{
+			if(prv) { prv->next = rdr2->next; }
+			else { first_active_reader = rdr2->next; }
+			break;
+		}
+	}
+	rdr->next = NULL;
+	rdr->active = 0;
+	(void)reader_cleanup_done(rdr, cl);
+	cs_writeunlock(__func__, &readerlist_lock);
+}
+
+bool reader_cleanup_wait(struct s_reader *rdr, struct s_client *cl, int32_t timeout_ms)
+{
+	if(!rdr || !cl) { return true; }
+	pthread_once(&reader_cleanup_once, reader_cleanup_cond_init);
+
+	struct timespec ts;
+	add_ms_to_timespec(&ts, timeout_ms);
+	if(ts.tv_nsec < 0) { ts.tv_nsec = 0; }
+	if(ts.tv_nsec > 999999999) { ts.tv_nsec = 999999999; }
+
+	SAFE_MUTEX_LOCK(&reader_cleanup_mutex);
+	while(rdr->cleanup_client == cl)
+	{
+		int32_t rc = pthread_cond_timedwait(&reader_cleanup_cond, &reader_cleanup_mutex, &ts);
+		if(rc == ETIMEDOUT)
+		{
+			break;
+		}
+		if(rc != 0 && rc != EINTR)
+		{
+			cs_log("FATAL ERROR: pthread_cond_timedwait failed in %s with error %d %s", __func__, rc, strerror(rc));
+			break;
+		}
+	}
+	bool done = (rdr->cleanup_client != cl);
+	SAFE_MUTEX_UNLOCK(&reader_cleanup_mutex);
+	return done;
+}
+
+/* Stops an active reader thread without acquiring system_lock.
+   Returns true only when no owning client remains attached to rdr.
+   When arm_deferred_on_timeout is true and wait times out on an enabled
+   reader, arms deferred restart on late cleanup (suppressed by
+   reader_cleanup_done() while retiring) or returns true if late cleanup
+   completed at the timeout boundary. */
+static bool stop_cardreader_int(struct s_reader *rdr, bool arm_deferred_on_timeout)
+{
+	if(!rdr) { return true; }
+	struct s_client *owner = reader_cleanup_owner(rdr);
+	if(owner && owner == cur_client())
+	{
+		rdr_log(rdr, "WARNING: skipping synchronous reader stop on own thread");
+		return false;
+	}
+	reader_cleanup_clear_deferred_restart(rdr);
+	if(owner)
+	{
+		cs_readlock(__func__, &clientlist_lock);
+		bool valid = is_valid_client(owner);
+		cs_readunlock(__func__, &clientlist_lock);
+		if(valid && !owner->kill)
+		{
+			if(!add_job(owner, ACTION_CLIENT_KILL, NULL, 0))
+			{
+				rdr_log(rdr, "WARNING: failed to schedule reader thread shutdown");
+				return false;
+			}
+			owner->kill = 1;
+		}
+		remove_reader_from_active(rdr); // remove from list
+		if(!reader_cleanup_wait(rdr, owner, READER_CLEANUP_TIMEOUT_MS))
+		{
+			if(arm_deferred_on_timeout && rdr->enable)
+			{
+				pthread_once(&reader_cleanup_once, reader_cleanup_cond_init);
+				SAFE_MUTEX_LOCK(&reader_cleanup_mutex);
+				bool finished = (rdr->cleanup_client == NULL);
+				if(!finished)
+				{
+					rdr->cleanup_restart_on_done = true;
+				}
+				SAFE_MUTEX_UNLOCK(&reader_cleanup_mutex);
+				if(finished)
+				{
+					rdr->client = NULL;
+					rdr->tcp_connected = 0;
+					rdr->card_status = UNKNOWN;
+					return true;
+				}
+				rdr_log(rdr, "WARNING: timed out waiting for old reader thread cleanup after %d ms; deferring restart until cleanup completes", READER_CLEANUP_TIMEOUT_MS);
+			}
+			else
+			{
+				rdr_log(rdr, "WARNING: timed out waiting for old reader thread cleanup after %d ms", READER_CLEANUP_TIMEOUT_MS);
+			}
+			return false;
+		}
+	}
+	else
+	{
+		remove_reader_from_active(rdr);
+	}
+	rdr->client = NULL;
+	rdr->tcp_connected = 0;
+	rdr->card_status = UNKNOWN;
+	return true;
+}
+
 /* Starts or restarts a cardreader without locking. If restart=1, the existing thread is killed before restarting,
    if restart=0 the cardreader is only started. */
 static int32_t restart_cardreader_int(struct s_reader *rdr, int32_t restart)
 {
-	struct s_client *cl = rdr->client;
+	if(reader_cleanup_is_retiring(rdr))
+	{
+		rdr_log_dbg(rdr, D_READER, "skipping reader start/restart while reader is retiring");
+		return 0;
+	}
 	if(restart)
 	{
-		uint16_t waitme = 1500;
-		remove_reader_from_active(rdr); // remove from list
-		kill_thread(cl); // kill old thread
-
-		// wait a bit if socket not closed and is_valid_client, othervise safe for reload?
-		do
+		if(!stop_cardreader_int(rdr, rdr->enable != 0))
 		{
-			if (!is_valid_client(cl))
-			{
-				// 100 mS I think is enought for freeing garbage
-				cs_sleepms(100);
-				break;
-			}
-			else
-			{
-				// If we quick disable+enable a reader (webif), remove_reader_from_active is called from
-				// cleanup. this could happen AFTER reader is restarted, so oscam crashes or reader is hidden
-				// rdr_log(rdr, "CHECK: WAITING FOR CLEANUP");
-				cs_sleepms(500); // we have to wait a bit so free_client is ended and socket closed too!
-				waitme -= 500;
-			}
-		} while(waitme || cl->pfd);
+			return 0;
+		}
+	}
+	else if(reader_cleanup_owner(rdr))
+	{
+		rdr_log_dbg(rdr, D_READER, "skipping reader start while existing client cleanup is still active");
+		return 0;
+	}
+	else
+	{
+		rdr->client = NULL;
+		rdr->tcp_connected = 0;
+		rdr->card_status = UNKNOWN;
 	}
 
-	rdr->client = NULL;
-	rdr->tcp_connected = 0;
-	rdr->card_status = UNKNOWN;
 	rdr->tcp_block_delay = 100;
 	cs_ftime(&rdr->tcp_block_connect_till);
 
@@ -1504,7 +1770,7 @@ static int32_t restart_cardreader_int(struct s_reader *rdr, int32_t restart)
 		{
 			rdr_log(rdr, "Restarting reader");
 		}
-		cl = create_client(first_client->ip);
+		struct s_client *cl = create_client(first_client->ip);
 		if(cl == NULL)
 			{ return 0; }
 		cl->reader  = rdr;
@@ -1516,16 +1782,69 @@ static int32_t restart_cardreader_int(struct s_reader *rdr, int32_t restart)
 		cl->lb_sidtabs.no = rdr->lb_sidtabs.no;
 		cl->grp = rdr->grp;
 
-		rdr->client = cl;
-
 		cl->typ = 'r';
 
-		add_job(cl, ACTION_READER_INIT, NULL, 0);
-		add_reader_to_active(rdr);
+		if(!reader_cleanup_register(rdr, cl))
+		{
+			cl->reader = NULL;
+			free_client(cl);
+			return 0;
+		}
+		if(!add_job(cl, ACTION_READER_INIT, NULL, 0))
+		{
+			(void)reader_cleanup_done(rdr, cl);
+			cl->reader = NULL;
+			free_client(cl);
+			return 0;
+		}
+		add_reader_to_active(rdr, cl);
 
 		return 1;
 	}
 	return 0;
+}
+
+/* Disables and synchronously stops a cardreader with locking.
+   Returns true only when the reader has no remaining owning client thread. */
+bool stop_cardreader(struct s_reader *rdr)
+{
+	if(!rdr) { return true; }
+	cs_writelock(__func__, &system_lock);
+	struct s_client *owner = reader_cleanup_owner(rdr);
+	if(owner && owner == cur_client())
+	{
+		rdr_log(rdr, "WARNING: skipping synchronous reader stop on own thread");
+		cs_writeunlock(__func__, &system_lock);
+		return false;
+	}
+	int8_t prev_enable = rdr->enable;
+	rdr->enable = 0;
+	bool stopped = stop_cardreader_int(rdr, false);
+	if(!stopped && owner && !owner->kill)
+	{
+		/* Kill job could not be scheduled; old worker remains active and operational */
+		rdr->enable = prev_enable;
+	}
+	cs_writeunlock(__func__, &system_lock);
+	return stopped;
+}
+
+/* Marks a reader retiring, stops it synchronously, and keeps it retiring on success
+   so concurrent callers cannot restart it before removal/free_reader(). */
+bool retire_cardreader(struct s_reader *rdr)
+{
+	if(!rdr) { return true; }
+	if(!reader_cleanup_try_retire(rdr))
+	{
+		rdr_log(rdr, "WARNING: reader is already retiring");
+		return false;
+	}
+	if(!stop_cardreader(rdr))
+	{
+		reader_cleanup_set_retiring(rdr, false);
+		return false;
+	}
+	return true;
 }
 
 /* Starts or restarts a cardreader with locking. If restart=1, the existing thread is killed before restarting,
@@ -1534,6 +1853,32 @@ int32_t restart_cardreader(struct s_reader *rdr, int32_t restart)
 {
 	cs_writelock(__func__, &system_lock);
 	int32_t result = restart_cardreader_int(rdr, restart);
+	cs_writeunlock(__func__, &system_lock);
+	return result;
+}
+
+/* Re-resolves a configured reader by unique cleanup_id under system_lock and starts it if still enabled and idle. */
+int32_t restart_cardreader_by_id(uint64_t reader_id)
+{
+	if(!reader_id) { return 0; }
+	pthread_once(&reader_cleanup_once, reader_cleanup_cond_init);
+	cs_writelock(__func__, &system_lock);
+	cs_readlock(__func__, &readerlist_lock);
+	struct s_reader *rdr = NULL;
+	LL_ITER itr = ll_iter_create(configured_readers);
+	while((rdr = ll_iter_next(&itr)))
+	{
+		SAFE_MUTEX_LOCK(&reader_cleanup_mutex);
+		uint64_t id = rdr->cleanup_id;
+		SAFE_MUTEX_UNLOCK(&reader_cleanup_mutex);
+		if(id == reader_id)
+		{
+			break;
+		}
+	}
+	bool can_start = (rdr && rdr->enable);
+	cs_readunlock(__func__, &readerlist_lock);
+	int32_t result = can_start ? restart_cardreader_int(rdr, 0) : 0;
 	cs_writeunlock(__func__, &system_lock);
 	return result;
 }

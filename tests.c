@@ -29,7 +29,9 @@
 #include "oscam-array.h"
 #include "oscam-cache.h"
 #include "oscam-lock.h"
+#include "oscam-reader.h"
 #include "oscam-string.h"
+#include "oscam-work.h"
 #include "oscam-conf-chk.h"
 #include "oscam-conf-mk.h"
 #include "cscrypt/md5.h"
@@ -1043,6 +1045,346 @@ static int run_rwlock_tests(void)
 	}
 
 	cs_lock_destroy(__func__, &ctx.lock);
+	return failures;
+}
+
+struct reader_cleanup_test_ctx {
+	struct s_reader rdr;
+	struct s_client cl;
+	int teardown_finished;
+};
+
+static void *reader_cleanup_test_worker(void *arg)
+{
+	struct reader_cleanup_test_ctx *ctx = (struct reader_cleanup_test_ctx *)arg;
+	int i;
+	for(i = 0; i < 64; i++)
+	{
+		sched_yield();
+	}
+	__atomic_store_n(&ctx->teardown_finished, 1, __ATOMIC_RELEASE);
+	reader_cleanup_done(&ctx->rdr, &ctx->cl);
+	return NULL;
+}
+
+static int run_reader_cleanup_sync_tests(void)
+{
+	int failures = 0;
+	struct s_reader rdr;
+	struct s_client cl1, cl2;
+	memset(&rdr, 0, sizeof(rdr));
+	memset(&cl1, 0, sizeof(cl1));
+	memset(&cl2, 0, sizeof(cl2));
+
+	/* 1. NULL and unregistered fast paths return true immediately */
+	if(!reader_cleanup_wait(NULL, &cl1, 100) ||
+	   !reader_cleanup_wait(&rdr, NULL, 100) ||
+	   !reader_cleanup_wait(&rdr, &cl1, 100))
+	{
+		test_failf("NULL or unregistered reader_cleanup_wait returned false");
+		failures++;
+	}
+
+	/* 2. Wrong client cannot release ownership; matching client releases it and clears rdr->client */
+	if(!reader_cleanup_register(&rdr, &cl1) || rdr.client != &cl1)
+	{
+		test_failf("reader_cleanup_register(&rdr, &cl1) failed");
+		failures++;
+	}
+	reader_cleanup_done(&rdr, &cl2);
+	if(reader_cleanup_wait(&rdr, &cl1, 0) || rdr.client != &cl1)
+	{
+		test_failf("wrong client released reader cleanup ownership or cleared rdr->client");
+		failures++;
+	}
+	reader_cleanup_done(&rdr, &cl1);
+	if(!reader_cleanup_wait(&rdr, &cl1, 0) || rdr.client != NULL)
+	{
+		test_failf("completed reader cleanup still blocked or left dangling rdr->client");
+		failures++;
+	}
+
+	/* 3. Re-registration after cleanup ignores late stale notifications without touching new rdr->client */
+	if(!reader_cleanup_register(&rdr, &cl2) || rdr.client != &cl2)
+	{
+		test_failf("reader_cleanup_register(&rdr, &cl2) failed");
+		failures++;
+	}
+	reader_cleanup_done(&rdr, &cl1);
+	if(reader_cleanup_wait(&rdr, &cl2, 0) || rdr.client != &cl2)
+	{
+		test_failf("stale client notification cleared new owner or rdr->client");
+		failures++;
+	}
+	reader_cleanup_done(&rdr, &cl2);
+	if(!reader_cleanup_wait(&rdr, &cl2, 0) || rdr.client != NULL)
+	{
+		test_failf("new owner completion did not unblock waiter or clear rdr->client");
+		failures++;
+	}
+
+	/* 4. Concurrent multi-reader handoff: waiter never returns before teardown completes */
+	struct reader_cleanup_test_ctx ctx[4];
+	pthread_t threads[4];
+	bool thread_ok[4] = { false, false, false, false };
+	int i;
+	memset(ctx, 0, sizeof(ctx));
+	for(i = 0; i < 4; i++)
+	{
+		if(!reader_cleanup_register(&ctx[i].rdr, &ctx[i].cl))
+		{
+			test_failf("reader_cleanup_register worker %d failed", i);
+			failures++;
+			continue;
+		}
+		if(pthread_create(&threads[i], NULL, reader_cleanup_test_worker, &ctx[i]) == 0)
+		{
+			thread_ok[i] = true;
+		}
+		else
+		{
+			reader_cleanup_done(&ctx[i].rdr, &ctx[i].cl);
+			test_failf("pthread_create reader_cleanup worker %d failed", i);
+			failures++;
+		}
+	}
+	for(i = 0; i < 4; i++)
+	{
+		if(!thread_ok[i]) { continue; }
+		bool ok = reader_cleanup_wait(&ctx[i].rdr, &ctx[i].cl, 2000);
+		int finished = __atomic_load_n(&ctx[i].teardown_finished, __ATOMIC_ACQUIRE);
+		if(!ok || finished != 1 || ctx[i].rdr.client != NULL)
+		{
+			test_failf("worker %d handoff failed: wait=%d teardown_finished=%d client=%p",
+				i, ok, finished, (void *)ctx[i].rdr.client);
+			failures++;
+		}
+		pthread_join(threads[i], NULL);
+	}
+
+	/* 5. stop_cardreader(), retire_cardreader(), retiring blocks, and restart_cardreader_by_id() */
+	{
+		extern CS_MUTEX_LOCK system_lock;
+		LLIST *saved_configured = configured_readers;
+		struct s_reader *saved_active = first_active_reader;
+
+		cs_lock_create(__func__, &system_lock, "test_system_lock", 5000);
+		cs_lock_create(__func__, &readerlist_lock, "test_readerlist_lock", 5000);
+		configured_readers = ll_create("test_configured_readers");
+		first_active_reader = NULL;
+
+		if(!configured_readers)
+		{
+			test_failf("ll_create(test_configured_readers) failed");
+			failures++;
+		}
+		else
+		{
+			struct s_reader trdr;
+			memset(&trdr, 0, sizeof(trdr));
+			snprintf(trdr.label, sizeof(trdr.label), "sync-test-rdr");
+			snprintf(trdr.device, sizeof(trdr.device), "127.0.0.1");
+			trdr.enable = 1;
+			trdr.active = 1;
+			trdr.client = &cl1;
+			first_active_reader = &trdr;
+			ll_append(configured_readers, &trdr);
+
+			/* Idle stop clears enable, active list, and client */
+			if(!stop_cardreader(NULL) || !stop_cardreader(&trdr) ||
+			   trdr.enable != 0 || trdr.active != 0 || trdr.client != NULL || first_active_reader != NULL)
+			{
+				test_failf("stop_cardreader(idle) failed: enable=%d active=%d client=%p",
+					trdr.enable, trdr.active, (void *)trdr.client);
+				failures++;
+			}
+
+			/* Async restart by unique cleanup_id skips 0, missing, disabled, and already-owned readers */
+			uint64_t trdr_id = reader_cleanup_get_id(&trdr);
+			if(!trdr_id || reader_cleanup_get_id(NULL) != 0 ||
+			   reader_cleanup_get_id(&trdr) != trdr_id)
+			{
+				test_failf("reader_cleanup_get_id returned invalid or unstable id");
+				failures++;
+			}
+			if(restart_cardreader_by_id(0) != 0 ||
+			   restart_cardreader_by_id(UINT64_MAX) != 0 ||
+			   restart_cardreader_by_id(trdr_id) != 0)
+			{
+				test_failf("restart_cardreader_by_id started missing or disabled reader");
+				failures++;
+			}
+
+			/* Duplicate labels still resolve distinctly by cleanup_id */
+			{
+				struct s_reader dup_rdr;
+				memset(&dup_rdr, 0, sizeof(dup_rdr));
+				snprintf(dup_rdr.label, sizeof(dup_rdr.label), "sync-test-rdr");
+				dup_rdr.enable = 1;
+				dup_rdr.card_status = CARD_INSERTED;
+				trdr.enable = 0;
+				trdr.card_status = CARD_INSERTED;
+				uint64_t dup_id = reader_cleanup_get_id(&dup_rdr);
+				ll_append(configured_readers, &dup_rdr);
+				if(!dup_id || dup_id == trdr_id)
+				{
+					test_failf("duplicate-label reader did not receive distinct cleanup_id");
+					failures++;
+				}
+				/* device is empty so restart_cardreader_int resets state without spawning a thread */
+				if(restart_cardreader_by_id(dup_id) != 0 ||
+				   dup_rdr.card_status != UNKNOWN || trdr.card_status != CARD_INSERTED)
+				{
+					test_failf("restart_cardreader_by_id did not target exact duplicate-label reader: trdr=%d dup=%d",
+						trdr.card_status, dup_rdr.card_status);
+					failures++;
+				}
+				ll_remove(configured_readers, &dup_rdr);
+				trdr.card_status = UNKNOWN;
+			}
+
+			trdr.enable = 1;
+			if(!reader_cleanup_register(&trdr, &cl2) || restart_cardreader_by_id(trdr_id) != 0)
+			{
+				test_failf("restart_cardreader_by_id started reader with active owner");
+				failures++;
+			}
+			reader_cleanup_done(&trdr, &cl2);
+
+			/* Retiring state is mutually exclusive and blocks registration & concurrent restarts */
+			if(!retire_cardreader(&trdr) || !reader_cleanup_is_retiring(&trdr))
+			{
+				test_failf("retire_cardreader(idle) failed or did not keep retiring set");
+				failures++;
+			}
+			if(retire_cardreader(&trdr) || reader_cleanup_try_retire(&trdr))
+			{
+				test_failf("second retire_cardreader/try_retire succeeded while already retiring");
+				failures++;
+			}
+			trdr.enable = 1;
+			if(reader_cleanup_register(&trdr, &cl1) || trdr.client != NULL ||
+			   restart_cardreader(&trdr, 0) != 0 ||
+			   restart_cardreader(&trdr, 1) != 0 ||
+			   restart_cardreader_by_id(trdr_id) != 0)
+			{
+				test_failf("retiring reader allowed registration or restart");
+				failures++;
+			}
+			reader_cleanup_set_retiring(&trdr, false);
+			if(!reader_cleanup_register(&trdr, &cl1))
+			{
+				test_failf("registration failed after clearing retiring state");
+				failures++;
+			}
+
+			/* Deferred restart handoff: armed while owned -> late done() requests restart once */
+			if(!reader_cleanup_try_retire(&trdr) ||
+			   reader_cleanup_unretire_and_arm(&trdr, true, true) != false ||
+			   reader_cleanup_is_retiring(&trdr))
+			{
+				test_failf("unretire_and_arm(owned, arm) unexpected state");
+				failures++;
+			}
+			if(!reader_cleanup_done(&trdr, &cl1) || reader_cleanup_done(&trdr, &cl1))
+			{
+				test_failf("late reader_cleanup_done did not request deferred restart exactly once");
+				failures++;
+			}
+
+			/* Unattempted enabled reader that lost ownership during retirement restarts immediately */
+			if(!reader_cleanup_try_retire(&trdr) ||
+			   reader_cleanup_unretire_and_arm(&trdr, true, false) != true ||
+			   reader_cleanup_is_retiring(&trdr))
+			{
+				test_failf("unretire_and_arm(unowned, check_unowned) did not trigger immediate restart");
+				failures++;
+			}
+
+			/* Unattempted enabled reader still owned during rollback stays running without arming deferred restart */
+			if(!reader_cleanup_register(&trdr, &cl1) ||
+			   !reader_cleanup_try_retire(&trdr) ||
+			   reader_cleanup_unretire_and_arm(&trdr, true, false) != false ||
+			   reader_cleanup_done(&trdr, &cl1) != false)
+			{
+				test_failf("unretire_and_arm(owned, !arm) unexpectedly armed deferred restart");
+				failures++;
+			}
+
+			/* Temporary retirement + rollback preserves a previously armed deferred restart */
+			if(!reader_cleanup_register(&trdr, &cl1) ||
+			   reader_cleanup_unretire_and_arm(&trdr, true, true) != false ||
+			   !reader_cleanup_try_retire(&trdr) ||
+			   reader_cleanup_unretire_and_arm(&trdr, true, false) != false ||
+			   reader_cleanup_done(&trdr, &cl1) != true)
+			{
+				test_failf("temporary retirement lost previously armed deferred restart on rollback");
+				failures++;
+			}
+
+			/* Active retirement still suppresses deferred restart if cleanup completes while retiring */
+			if(!reader_cleanup_register(&trdr, &cl1) ||
+			   reader_cleanup_unretire_and_arm(&trdr, true, true) != false ||
+			   !reader_cleanup_try_retire(&trdr) ||
+			   reader_cleanup_done(&trdr, &cl1) != false)
+			{
+				test_failf("active retirement failed to suppress deferred restart");
+				failures++;
+			}
+			reader_cleanup_set_retiring(&trdr, false);
+
+			/* reader_cleanup_abort_init atomically removes from active list and releases ownership */
+			if(!reader_cleanup_register(&trdr, &cl1))
+			{
+				test_failf("registration failed before abort_init test");
+				failures++;
+			}
+			trdr.active = 1;
+			first_active_reader = &trdr;
+			reader_cleanup_abort_init(&trdr, &cl1);
+			if(trdr.active != 0 || first_active_reader != NULL ||
+			   trdr.client != NULL || !reader_cleanup_wait(&trdr, &cl1, 0))
+			{
+				test_failf("reader_cleanup_abort_init left stale active/client/owner state");
+				failures++;
+			}
+			ll_destroy(&configured_readers);
+		}
+
+		configured_readers = saved_configured;
+		first_active_reader = saved_active;
+		cs_lock_destroy(__func__, &readerlist_lock);
+		cs_lock_destroy(__func__, &system_lock);
+	}
+
+	/* 6. add_job() failure on ACTION_ECM_ANSWER_CACHE frees outer payload only (no er_cache double-free) */
+	{
+		struct s_client dead_cl;
+		struct s_write_from_cache *wfc = NULL;
+		ECM_REQUEST *ecm = NULL;
+		memset(&dead_cl, 0, sizeof(dead_cl));
+		dead_cl.kill = 1;
+		if(!cs_malloc(&wfc, sizeof(*wfc)) || !cs_malloc(&ecm, sizeof(*ecm)))
+		{
+			NULLFREE(wfc);
+			NULLFREE(ecm);
+			test_failf("allocation failed for add_job cacheex test");
+			failures++;
+		}
+		else
+		{
+			wfc->er_cache = ecm;
+			if(add_job(&dead_cl, ACTION_ECM_ANSWER_CACHE, wfc, sizeof(*wfc)) != 0)
+			{
+				test_failf("add_job succeeded on killed client");
+				failures++;
+			}
+			/* Caller must still own and safely free ecm (er_cache) without double-free */
+			ecm->caid = 0x0500;
+			NULLFREE(ecm);
+		}
+	}
+
 	return failures;
 }
 
@@ -2310,6 +2652,7 @@ int run_all_tests(void)
 #endif
 	failures += run_suite("core: cache lookup metadata",   run_cache_tests);
 	failures += run_suite("core: CS_MUTEX_LOCK rwlock",    run_rwlock_tests);
+	failures += run_suite("core: reader cleanup sync",     run_reader_cleanup_sync_tests);
 
 	failures += run_suite("crypto: MD5 & MD5-crypt",       run_md5_tests);
 #ifdef TEST_HAS_SHA1
