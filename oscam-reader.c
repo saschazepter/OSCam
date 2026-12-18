@@ -1343,8 +1343,6 @@ void cs_card_info(void)
 }
 
 
-static struct s_client *reader_cleanup_owner(struct s_reader *rdr);
-
 /* Adds a reader to the list of active readers so that it can serve ecms. */
 static void add_reader_to_active(struct s_reader *rdr, struct s_client *owner)
 {
@@ -1458,8 +1456,6 @@ void remove_reader_from_active(struct s_reader *rdr)
 	cs_writeunlock(__func__, &readerlist_lock);
 }
 
-#define READER_CLEANUP_TIMEOUT_MS 4000
-
 static pthread_once_t reader_cleanup_once = PTHREAD_ONCE_INIT;
 static pthread_mutex_t reader_cleanup_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t reader_cleanup_cond;
@@ -1470,7 +1466,7 @@ static void reader_cleanup_cond_init(void)
 	__cs_pthread_cond_init(__func__, &reader_cleanup_cond);
 }
 
-static struct s_client *reader_cleanup_owner(struct s_reader *rdr)
+struct s_client *reader_cleanup_owner(struct s_reader *rdr)
 {
 	if(!rdr) { return NULL; }
 	pthread_once(&reader_cleanup_once, reader_cleanup_cond_init);
@@ -1623,21 +1619,53 @@ void reader_cleanup_abort_init(struct s_reader *rdr, struct s_client *cl)
 	cs_writeunlock(__func__, &readerlist_lock);
 }
 
-bool reader_cleanup_wait(struct s_reader *rdr, struct s_client *cl, int32_t timeout_ms)
+void reader_cleanup_deadline(struct timespec *deadline, int32_t timeout_ms)
 {
-	if(!rdr || !cl) { return true; }
+	if(!deadline) { return; }
+	if(timeout_ms < 0) { timeout_ms = 0; }
+	add_ms_to_timespec(deadline, timeout_ms);
+	if(deadline->tv_nsec < 0) { deadline->tv_nsec = 0; }
+	if(deadline->tv_nsec > 999999999) { deadline->tv_nsec = 999999999; }
+}
+
+bool reader_cleanup_wait_batch(struct s_reader *const *readers, struct s_client *const *owners, bool *done_flags, int32_t count, const struct timespec *deadline)
+{
+	if(count <= 0 || !readers || !owners)
+	{
+		return true;
+	}
 	pthread_once(&reader_cleanup_once, reader_cleanup_cond_init);
 
-	struct timespec ts;
-	add_ms_to_timespec(&ts, timeout_ms);
-	if(ts.tv_nsec < 0) { ts.tv_nsec = 0; }
-	if(ts.tv_nsec > 999999999) { ts.tv_nsec = 999999999; }
+	struct timespec fallback_deadline;
+	const struct timespec *ts = deadline;
+	if(!ts)
+	{
+		reader_cleanup_deadline(&fallback_deadline, READER_CLEANUP_TIMEOUT_MS);
+		ts = &fallback_deadline;
+	}
 
 	SAFE_MUTEX_LOCK(&reader_cleanup_mutex);
-	while(rdr->cleanup_client == cl)
+	int32_t remaining = 0;
+	int32_t i;
+	for(i = 0; i < count; i++)
 	{
-		int32_t rc = pthread_cond_timedwait(&reader_cleanup_cond, &reader_cleanup_mutex, &ts);
-		if(rc == ETIMEDOUT)
+		bool done = (!readers[i] || !owners[i] || readers[i]->cleanup_client != owners[i]);
+		if(done_flags) { done_flags[i] = done; }
+		if(!done) { remaining++; }
+	}
+
+	while(remaining > 0)
+	{
+		int32_t rc = pthread_cond_timedwait(&reader_cleanup_cond, &reader_cleanup_mutex, ts);
+		remaining = 0;
+		for(i = 0; i < count; i++)
+		{
+			if(done_flags && done_flags[i]) { continue; }
+			bool done = (!readers[i] || !owners[i] || readers[i]->cleanup_client != owners[i]);
+			if(done_flags) { done_flags[i] = done; }
+			if(!done) { remaining++; }
+		}
+		if(remaining == 0 || rc == ETIMEDOUT)
 		{
 			break;
 		}
@@ -1647,9 +1675,170 @@ bool reader_cleanup_wait(struct s_reader *rdr, struct s_client *cl, int32_t time
 			break;
 		}
 	}
-	bool done = (rdr->cleanup_client != cl);
 	SAFE_MUTEX_UNLOCK(&reader_cleanup_mutex);
-	return done;
+	return (remaining == 0);
+}
+
+bool reader_cleanup_wait_until(struct s_reader *rdr, struct s_client *cl, const struct timespec *deadline)
+{
+	if(!rdr || !cl) { return true; }
+	return reader_cleanup_wait_batch(&rdr, &cl, NULL, 1, deadline);
+}
+
+bool reader_cleanup_wait(struct s_reader *rdr, struct s_client *cl, int32_t timeout_ms)
+{
+	if(!rdr || !cl) { return true; }
+	struct timespec deadline;
+	reader_cleanup_deadline(&deadline, timeout_ms);
+	return reader_cleanup_wait_until(rdr, cl, &deadline);
+}
+
+static void reader_reset_stopped_state(struct s_reader *rdr)
+{
+	if(!rdr) { return; }
+	rdr->client = NULL;
+	rdr->tcp_connected = 0;
+	rdr->card_status = UNKNOWN;
+}
+
+void finish_stop_cardreader(struct s_reader *rdr)
+{
+	if(!rdr) { return; }
+	if(reader_cleanup_owner(rdr) != NULL) { return; }
+	reader_reset_stopped_state(rdr);
+}
+
+/* Dispatches shutdown for a single reader without waiting for cleanup completion.
+   Caller must hold system_lock. */
+static enum reader_stop_result stop_cardreader_request_int(struct s_reader *rdr, bool disable_reader, bool clear_deferred, struct s_client **out_owner)
+{
+	if(out_owner) { *out_owner = NULL; }
+	if(!rdr) { return READER_STOP_DONE; }
+
+	struct s_client *owner = reader_cleanup_owner(rdr);
+	if(owner && owner == cur_client())
+	{
+		rdr_log(rdr, "WARNING: skipping synchronous reader stop on own thread");
+		if(out_owner) { *out_owner = owner; }
+		return READER_STOP_FAILED;
+	}
+
+	if(!owner)
+	{
+		if(disable_reader) { rdr->enable = 0; }
+		if(clear_deferred) { reader_cleanup_clear_deferred_restart(rdr); }
+		remove_reader_from_active(rdr);
+		reader_reset_stopped_state(rdr);
+		return READER_STOP_DONE;
+	}
+
+	int8_t prev_enable = rdr->enable;
+	if(disable_reader)
+	{
+		rdr->enable = 0;
+	}
+
+	cs_readlock(__func__, &clientlist_lock);
+	bool valid = is_valid_client(owner);
+	bool already_killing = valid ? (owner->kill != 0) : true;
+	cs_readunlock(__func__, &clientlist_lock);
+
+	if(valid && !already_killing)
+	{
+		if(!add_job(owner, ACTION_CLIENT_KILL, NULL, 0))
+		{
+			struct s_client *cur_owner = reader_cleanup_owner(rdr);
+			if(cur_owner == NULL)
+			{
+				if(clear_deferred) { reader_cleanup_clear_deferred_restart(rdr); }
+				remove_reader_from_active(rdr);
+				reader_reset_stopped_state(rdr);
+				return READER_STOP_DONE;
+			}
+			if(cur_owner != owner)
+			{
+				if(disable_reader) { rdr->enable = prev_enable; }
+				rdr_log(rdr, "WARNING: failed to schedule reader thread shutdown");
+				if(out_owner) { *out_owner = cur_owner; }
+				return READER_STOP_FAILED;
+			}
+			cs_readlock(__func__, &clientlist_lock);
+			bool still_valid = is_valid_client(owner);
+			bool now_killing = still_valid ? (owner->kill != 0) : true;
+			cs_readunlock(__func__, &clientlist_lock);
+			if(!now_killing)
+			{
+				if(disable_reader) { rdr->enable = prev_enable; }
+				rdr_log(rdr, "WARNING: failed to schedule reader thread shutdown");
+				if(out_owner) { *out_owner = owner; }
+				return READER_STOP_FAILED;
+			}
+			/* Owner entered shutdown concurrently; wait for its cleanup below. */
+		}
+		else
+		{
+			owner->kill = 1;
+		}
+	}
+
+	if(clear_deferred)
+	{
+		reader_cleanup_clear_deferred_restart(rdr);
+	}
+	remove_reader_from_active(rdr);
+
+	struct s_client *cur_owner = reader_cleanup_owner(rdr);
+	if(cur_owner == NULL)
+	{
+		reader_reset_stopped_state(rdr);
+		return READER_STOP_DONE;
+	}
+	if(cur_owner != owner)
+	{
+		if(out_owner) { *out_owner = cur_owner; }
+		return READER_STOP_FAILED;
+	}
+
+	if(out_owner) { *out_owner = owner; }
+	return READER_STOP_PENDING;
+}
+
+enum reader_stop_result request_stop_cardreader(struct s_reader *rdr, struct s_client **out_owner)
+{
+	if(out_owner) { *out_owner = NULL; }
+	if(!rdr) { return READER_STOP_DONE; }
+	cs_writelock(__func__, &system_lock);
+	enum reader_stop_result res = stop_cardreader_request_int(rdr, true, true, out_owner);
+	cs_writeunlock(__func__, &system_lock);
+	return res;
+}
+
+/* Dispatches shutdown requests for a batch of readers under system_lock and releases
+   system_lock before returning so callers can wait without holding lifecycle locks.
+   Returns -1 if all requests were accepted/done, or the index of the first failure. */
+int32_t request_stop_cardreaders(struct s_reader *const *readers, int32_t count, struct s_client **owners, uint8_t *stop_states)
+{
+	if(count <= 0 || !readers || !owners || !stop_states)
+	{
+		return -1;
+	}
+	int32_t failed_idx = -1;
+	cs_writelock(__func__, &system_lock);
+	int32_t i;
+	for(i = 0; i < count; i++)
+	{
+		struct s_client *owner = NULL;
+		enum reader_stop_result res = stop_cardreader_request_int(readers[i], true, true, &owner);
+		stop_states[i] = (uint8_t)res;
+		owners[i] = (res == READER_STOP_PENDING) ? owner : NULL;
+		if(res == READER_STOP_FAILED)
+		{
+			failed_idx = i;
+			break;
+		}
+	}
+	cs_writeunlock(__func__, &system_lock);
+	return failed_idx;
 }
 
 /* Stops an active reader thread without acquiring system_lock.
@@ -1658,67 +1847,48 @@ bool reader_cleanup_wait(struct s_reader *rdr, struct s_client *cl, int32_t time
    reader, arms deferred restart on late cleanup (suppressed by
    reader_cleanup_done() while retiring) or returns true if late cleanup
    completed at the timeout boundary. */
-static bool stop_cardreader_int(struct s_reader *rdr, bool arm_deferred_on_timeout)
+static bool stop_cardreader_int(struct s_reader *rdr, bool disable_reader, bool arm_deferred_on_timeout)
 {
 	if(!rdr) { return true; }
-	struct s_client *owner = reader_cleanup_owner(rdr);
-	if(owner && owner == cur_client())
+	struct s_client *owner = NULL;
+	enum reader_stop_result res = stop_cardreader_request_int(rdr, disable_reader, true, &owner);
+	if(res == READER_STOP_DONE)
 	{
-		rdr_log(rdr, "WARNING: skipping synchronous reader stop on own thread");
+		return true;
+	}
+	if(res == READER_STOP_FAILED)
+	{
 		return false;
 	}
-	reader_cleanup_clear_deferred_restart(rdr);
-	if(owner)
+
+	if(!reader_cleanup_wait(rdr, owner, READER_CLEANUP_TIMEOUT_MS))
 	{
-		cs_readlock(__func__, &clientlist_lock);
-		bool valid = is_valid_client(owner);
-		cs_readunlock(__func__, &clientlist_lock);
-		if(valid && !owner->kill)
+		if(arm_deferred_on_timeout && rdr->enable)
 		{
-			if(!add_job(owner, ACTION_CLIENT_KILL, NULL, 0))
+			pthread_once(&reader_cleanup_once, reader_cleanup_cond_init);
+			SAFE_MUTEX_LOCK(&reader_cleanup_mutex);
+			bool finished = (rdr->cleanup_client == NULL);
+			if(!finished)
 			{
-				rdr_log(rdr, "WARNING: failed to schedule reader thread shutdown");
-				return false;
+				rdr->cleanup_restart_on_done = true;
 			}
-			owner->kill = 1;
+			SAFE_MUTEX_UNLOCK(&reader_cleanup_mutex);
+			if(finished)
+			{
+				reader_reset_stopped_state(rdr);
+				return true;
+			}
+			rdr_log(rdr, "WARNING: timed out waiting for old reader thread cleanup after %d ms; deferring restart until cleanup completes", READER_CLEANUP_TIMEOUT_MS);
 		}
-		remove_reader_from_active(rdr); // remove from list
-		if(!reader_cleanup_wait(rdr, owner, READER_CLEANUP_TIMEOUT_MS))
+		else
 		{
-			if(arm_deferred_on_timeout && rdr->enable)
-			{
-				pthread_once(&reader_cleanup_once, reader_cleanup_cond_init);
-				SAFE_MUTEX_LOCK(&reader_cleanup_mutex);
-				bool finished = (rdr->cleanup_client == NULL);
-				if(!finished)
-				{
-					rdr->cleanup_restart_on_done = true;
-				}
-				SAFE_MUTEX_UNLOCK(&reader_cleanup_mutex);
-				if(finished)
-				{
-					rdr->client = NULL;
-					rdr->tcp_connected = 0;
-					rdr->card_status = UNKNOWN;
-					return true;
-				}
-				rdr_log(rdr, "WARNING: timed out waiting for old reader thread cleanup after %d ms; deferring restart until cleanup completes", READER_CLEANUP_TIMEOUT_MS);
-			}
-			else
-			{
-				rdr_log(rdr, "WARNING: timed out waiting for old reader thread cleanup after %d ms", READER_CLEANUP_TIMEOUT_MS);
-			}
-			return false;
+			rdr_log(rdr, "WARNING: timed out waiting for old reader thread cleanup after %d ms", READER_CLEANUP_TIMEOUT_MS);
 		}
+		return false;
 	}
-	else
-	{
-		remove_reader_from_active(rdr);
-	}
-	rdr->client = NULL;
-	rdr->tcp_connected = 0;
-	rdr->card_status = UNKNOWN;
-	return true;
+
+	finish_stop_cardreader(rdr);
+	return (reader_cleanup_owner(rdr) == NULL);
 }
 
 /* Starts or restarts a cardreader without locking. If restart=1, the existing thread is killed before restarting,
@@ -1732,7 +1902,7 @@ static int32_t restart_cardreader_int(struct s_reader *rdr, int32_t restart)
 	}
 	if(restart)
 	{
-		if(!stop_cardreader_int(rdr, rdr->enable != 0))
+		if(!stop_cardreader_int(rdr, false, rdr->enable != 0))
 		{
 			return 0;
 		}
@@ -1810,21 +1980,7 @@ bool stop_cardreader(struct s_reader *rdr)
 {
 	if(!rdr) { return true; }
 	cs_writelock(__func__, &system_lock);
-	struct s_client *owner = reader_cleanup_owner(rdr);
-	if(owner && owner == cur_client())
-	{
-		rdr_log(rdr, "WARNING: skipping synchronous reader stop on own thread");
-		cs_writeunlock(__func__, &system_lock);
-		return false;
-	}
-	int8_t prev_enable = rdr->enable;
-	rdr->enable = 0;
-	bool stopped = stop_cardreader_int(rdr, false);
-	if(!stopped && owner && !owner->kill)
-	{
-		/* Kill job could not be scheduled; old worker remains active and operational */
-		rdr->enable = prev_enable;
-	}
+	bool stopped = stop_cardreader_int(rdr, true, false);
 	cs_writeunlock(__func__, &system_lock);
 	return stopped;
 }

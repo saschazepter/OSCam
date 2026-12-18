@@ -1052,18 +1052,36 @@ struct reader_cleanup_test_ctx {
 	struct s_reader rdr;
 	struct s_client cl;
 	int teardown_finished;
+	int turn_order;
+	int *turn_counter;
+	int *abort_wait;
 };
 
 static void *reader_cleanup_test_worker(void *arg)
 {
 	struct reader_cleanup_test_ctx *ctx = (struct reader_cleanup_test_ctx *)arg;
 	int i;
-	for(i = 0; i < 64; i++)
+	if(ctx->turn_counter)
 	{
-		sched_yield();
+		while(__atomic_load_n(ctx->turn_counter, __ATOMIC_ACQUIRE) < ctx->turn_order &&
+		      !(ctx->abort_wait && __atomic_load_n(ctx->abort_wait, __ATOMIC_ACQUIRE)))
+		{
+			sched_yield();
+		}
+	}
+	else
+	{
+		for(i = 0; i < 64; i++)
+		{
+			sched_yield();
+		}
 	}
 	__atomic_store_n(&ctx->teardown_finished, 1, __ATOMIC_RELEASE);
 	reader_cleanup_done(&ctx->rdr, &ctx->cl);
+	if(ctx->turn_counter)
+	{
+		__atomic_add_fetch(ctx->turn_counter, 1, __ATOMIC_RELEASE);
+	}
 	return NULL;
 }
 
@@ -1348,6 +1366,220 @@ static int run_reader_cleanup_sync_tests(void)
 				test_failf("reader_cleanup_abort_init left stale active/client/owner state");
 				failures++;
 			}
+
+			/* 5b. Batch wait: out-of-order concurrent completion under one shared deadline */
+			{
+				struct reader_cleanup_test_ctx bctx[4];
+				struct s_reader *brdrs[4];
+				struct s_client *bcls[4];
+				bool bdone[4] = { false, false, false, false };
+				pthread_t bthreads[4];
+				bool bthread_ok[4] = { false, false, false, false };
+				static const int order[4] = { 3, 1, 2, 0 };
+				int turn = 0;
+				int abort_wait = 0;
+				memset(bctx, 0, sizeof(bctx));
+
+				for(i = 0; i < 4; i++)
+				{
+					bctx[i].turn_order = order[i];
+					bctx[i].turn_counter = &turn;
+					bctx[i].abort_wait = &abort_wait;
+					brdrs[i] = &bctx[i].rdr;
+					bcls[i] = &bctx[i].cl;
+					if(!reader_cleanup_register(brdrs[i], bcls[i]))
+					{
+						__atomic_store_n(&abort_wait, 1, __ATOMIC_RELEASE);
+						test_failf("batch register worker %d failed", i);
+						failures++;
+						continue;
+					}
+					if(pthread_create(&bthreads[i], NULL, reader_cleanup_test_worker, &bctx[i]) == 0)
+					{
+						bthread_ok[i] = true;
+					}
+					else
+					{
+						__atomic_store_n(&abort_wait, 1, __ATOMIC_RELEASE);
+						reader_cleanup_done(brdrs[i], bcls[i]);
+						test_failf("pthread_create batch worker %d failed", i);
+						failures++;
+					}
+				}
+
+				struct timespec bdeadline;
+				reader_cleanup_deadline(&bdeadline, 2000);
+				bool batch_ok = reader_cleanup_wait_batch(brdrs, bcls, bdone, 4, &bdeadline);
+				if(!batch_ok)
+				{
+					__atomic_store_n(&abort_wait, 1, __ATOMIC_RELEASE);
+					test_failf("reader_cleanup_wait_batch timed out on out-of-order workers");
+					failures++;
+				}
+				for(i = 0; i < 4; i++)
+				{
+					if(!bthread_ok[i]) { continue; }
+					int finished = __atomic_load_n(&bctx[i].teardown_finished, __ATOMIC_ACQUIRE);
+					if(!bdone[i] || finished != 1 || reader_cleanup_owner(brdrs[i]) != NULL || brdrs[i]->client != NULL)
+					{
+						test_failf("batch worker %d incomplete: done=%d finished=%d owner=%p",
+							i, bdone[i], finished, (void *)reader_cleanup_owner(brdrs[i]));
+						failures++;
+					}
+					pthread_join(bthreads[i], NULL);
+				}
+
+				/* Batch wait partial timeout + empty/NULL fast paths */
+				struct timespec zero_dl;
+				reader_cleanup_deadline(&zero_dl, 0);
+				if(!reader_cleanup_wait_batch(NULL, NULL, NULL, 0, &zero_dl) ||
+				   !reader_cleanup_wait_batch(brdrs, bcls, bdone, 0, &zero_dl))
+				{
+					test_failf("empty reader_cleanup_wait_batch returned false");
+					failures++;
+				}
+
+				struct s_reader pr[3];
+				struct s_client pc[3];
+				struct s_reader *pr_ptrs[3] = { &pr[0], &pr[1], &pr[2] };
+				struct s_client *pc_ptrs[3] = { &pc[0], &pc[1], &pc[2] };
+				bool pdone[3] = { true, false, true };
+				memset(pr, 0, sizeof(pr));
+				memset(pc, 0, sizeof(pc));
+				reader_cleanup_register(&pr[0], &pc[0]);
+				reader_cleanup_register(&pr[1], &pc[1]);
+				reader_cleanup_register(&pr[2], &pc[2]);
+				reader_cleanup_done(&pr[1], &pc[1]);
+				reader_cleanup_deadline(&zero_dl, 0);
+				if(reader_cleanup_wait_batch(pr_ptrs, pc_ptrs, pdone, 3, &zero_dl) != false ||
+				   pdone[0] != false || pdone[1] != true || pdone[2] != false)
+				{
+					test_failf("partial batch timeout state mismatch: done=[%d,%d,%d]",
+						pdone[0], pdone[1], pdone[2]);
+					failures++;
+				}
+				if(reader_cleanup_wait_until(&pr[0], &pc[0], &zero_dl) != false)
+				{
+					test_failf("reader_cleanup_wait_until returned true for owned reader");
+					failures++;
+				}
+				reader_cleanup_done(&pr[0], &pc[0]);
+				reader_cleanup_done(&pr[2], &pc[2]);
+				if(!reader_cleanup_wait_until(&pr[0], &pc[0], &zero_dl))
+				{
+					test_failf("reader_cleanup_wait_until returned false after cleanup_done");
+					failures++;
+				}
+			}
+
+			/* 5c. Separated stop request, finish, self-stop rejection, and partial batch failure */
+			{
+				struct s_reader sr[3];
+				struct s_client sc[3];
+				struct s_client *out_owner = NULL;
+				memset(sr, 0, sizeof(sr));
+				memset(sc, 0, sizeof(sc));
+				snprintf(sr[0].label, sizeof(sr[0].label), "batch-r0");
+				snprintf(sr[1].label, sizeof(sr[1].label), "batch-r1");
+				snprintf(sr[2].label, sizeof(sr[2].label), "batch-r2");
+
+				/* Idle reader -> READER_STOP_DONE */
+				sr[0].enable = 1;
+				sr[0].active = 1;
+				sr[0].tcp_connected = 1;
+				sr[0].card_status = CARD_INSERTED;
+				first_active_reader = &sr[0];
+				if(request_stop_cardreader(&sr[0], &out_owner) != READER_STOP_DONE ||
+				   out_owner != NULL || sr[0].enable != 0 || sr[0].active != 0 ||
+				   sr[0].tcp_connected != 0 || sr[0].card_status != UNKNOWN ||
+				   first_active_reader != NULL)
+				{
+					test_failf("request_stop_cardreader(idle) left stale state");
+					failures++;
+				}
+
+				/* Already-exiting owner (unlinked client) -> READER_STOP_PENDING, finish deferred until done */
+				sr[0].enable = 1;
+				sr[0].active = 1;
+				sr[0].tcp_connected = 1;
+				sr[0].card_status = CARD_INSERTED;
+				first_active_reader = &sr[0];
+				if(!reader_cleanup_register(&sr[0], &sc[0]))
+				{
+					test_failf("register failed for pending stop test");
+					failures++;
+				}
+				if(request_stop_cardreader(&sr[0], &out_owner) != READER_STOP_PENDING ||
+				   out_owner != &sc[0] || sr[0].enable != 0 || sr[0].active != 0 ||
+				   sr[0].client != &sc[0] || first_active_reader != NULL)
+				{
+					test_failf("request_stop_cardreader(pending) unexpected state");
+					failures++;
+				}
+				finish_stop_cardreader(&sr[0]);
+				if(sr[0].tcp_connected != 1 || sr[0].client != &sc[0])
+				{
+					test_failf("finish_stop_cardreader cleared state while still owned");
+					failures++;
+				}
+				reader_cleanup_done(&sr[0], &sc[0]);
+				finish_stop_cardreader(&sr[0]);
+				if(sr[0].tcp_connected != 0 || sr[0].card_status != UNKNOWN || sr[0].client != NULL)
+				{
+					test_failf("finish_stop_cardreader did not clear state after owner finished");
+					failures++;
+				}
+
+				/* Partial batch dispatch failure via self-stop on reader 1 leaves reader 1 & 2 operational */
+				if(pthread_key_create(&getclient, NULL) == 0)
+				{
+					sr[0].enable = 1; sr[0].active = 1; sr[0].next = &sr[1];
+					sr[1].enable = 1; sr[1].active = 1; sr[1].next = &sr[2];
+					sr[2].enable = 1; sr[2].active = 1; sr[2].next = NULL;
+					first_active_reader = &sr[0];
+
+					reader_cleanup_register(&sr[0], &sc[0]);
+					reader_cleanup_register(&sr[1], &sc[1]);
+					reader_cleanup_register(&sr[2], &sc[2]);
+					pthread_setspecific(getclient, &sc[1]);
+
+					struct s_reader *batch_rdrs[3] = { &sr[0], &sr[1], &sr[2] };
+					struct s_client *batch_owners[3] = { NULL, NULL, NULL };
+					uint8_t batch_states[3] = { READER_STOP_NONE, READER_STOP_NONE, READER_STOP_NONE };
+
+					int32_t failed_idx = request_stop_cardreaders(batch_rdrs, 3, batch_owners, batch_states);
+					pthread_setspecific(getclient, NULL);
+					pthread_key_delete(getclient);
+					memset(&getclient, 0, sizeof(getclient));
+
+					if(failed_idx != 1 ||
+					   batch_states[0] != READER_STOP_PENDING || batch_owners[0] != &sc[0] ||
+					   batch_states[1] != READER_STOP_FAILED  || batch_owners[1] != NULL   ||
+					   batch_states[2] != READER_STOP_NONE    || batch_owners[2] != NULL   ||
+					   sr[0].enable != 0 || sr[0].active != 0 ||
+					   sr[1].enable != 1 || sr[1].active != 1 ||
+					   sr[2].enable != 1 || sr[2].active != 1)
+					{
+						test_failf("partial batch dispatch mismatch: failed_idx=%d states=[%u,%u,%u] enable=[%d,%d,%d] active=[%d,%d,%d]",
+							failed_idx, batch_states[0], batch_states[1], batch_states[2],
+							sr[0].enable, sr[1].enable, sr[2].enable,
+							sr[0].active, sr[1].active, sr[2].active);
+						failures++;
+					}
+
+					reader_cleanup_done(&sr[0], &sc[0]);
+					reader_cleanup_done(&sr[1], &sc[1]);
+					reader_cleanup_done(&sr[2], &sc[2]);
+					first_active_reader = NULL;
+					sr[0].next = sr[1].next = sr[2].next = NULL;
+				}
+				else
+				{
+					test_failf("pthread_key_create(getclient) failed");
+					failures++;
+				}
+			}
+
 			ll_destroy(&configured_readers);
 		}
 
