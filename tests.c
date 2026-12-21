@@ -34,6 +34,7 @@
 #include "oscam-work.h"
 #include "oscam-conf-chk.h"
 #include "oscam-conf-mk.h"
+#include "oscam-config.h"
 #include "cscrypt/md5.h"
 #include "cscrypt/sha1.h"
 #include "cscrypt/sha256.h"
@@ -70,7 +71,8 @@
 #endif
 #if defined(READER_DRE) || defined(MODULE_SCAM) || defined(READER_VIACCESS) || \
     defined(READER_NAGRA) || defined(READER_NAGRA_MERLIN) || \
-    defined(READER_VIDEOGUARD) || defined(READER_CONAX) || defined(READER_TONGFANG)
+    defined(READER_VIDEOGUARD) || defined(READER_CONAX) || defined(READER_TONGFANG) || \
+    defined(READER_IRDETO)
 #define TEST_HAS_DES 1
 #endif
 #if defined(MODULE_CCCAM) || defined(READER_NAGRA) || defined(READER_NAGRA_MERLIN) || defined(READER_SECA)
@@ -80,7 +82,8 @@
 #define TEST_HAS_RC6 1
 #endif
 #if defined(WITH_SSL) || defined(WITH_LIBCRYPTO) || defined(READER_CONAX) || \
-    defined(READER_CRYPTOWORKS) || defined(READER_NAGRA) || defined(READER_NAGRA_MERLIN)
+    defined(READER_CRYPTOWORKS) || defined(READER_NAGRA) || defined(READER_NAGRA_MERLIN) || \
+    defined(READER_IRDETO)
 #define TEST_HAS_BIGNUM 1
 #endif
 
@@ -563,6 +566,361 @@ static int run_mk_t_tests(void)
 
 	return failures;
 }
+
+#if defined(READER_IRDETO) || defined(READER_NAGRA_MERLIN)
+extern char cs_confdir[];
+
+static void chk_reader_capture_stderr(const char *token, const char *value,
+									  struct s_reader *rdr, char *errbuf, size_t errbuf_sz)
+{
+	char tok_buf[64];
+	char val_buf[128];
+	int pipefd[2] = { -1, -1 };
+	int saved_stderr = -1;
+
+	if(errbuf && errbuf_sz > 0)
+	{
+		errbuf[0] = '\0';
+	}
+	cs_strncpy(tok_buf, token, sizeof(tok_buf));
+	cs_strncpy(val_buf, value, sizeof(val_buf));
+
+	fflush(stderr);
+	if(pipe(pipefd) == 0)
+	{
+		saved_stderr = dup(STDERR_FILENO);
+		if(saved_stderr >= 0 && dup2(pipefd[1], STDERR_FILENO) >= 0)
+		{
+			close(pipefd[1]);
+			pipefd[1] = -1;
+		}
+		else
+		{
+			if(saved_stderr >= 0) { close(saved_stderr); saved_stderr = -1; }
+			close(pipefd[0]);
+			close(pipefd[1]);
+			pipefd[0] = pipefd[1] = -1;
+		}
+	}
+
+	chk_reader(tok_buf, val_buf, rdr);
+	fflush(stderr);
+
+	if(saved_stderr >= 0)
+	{
+		bool restored = (dup2(saved_stderr, STDERR_FILENO) >= 0);
+		close(saved_stderr);
+		if(restored && errbuf && errbuf_sz > 1)
+		{
+			size_t total = 0;
+			ssize_t n;
+			while(total < errbuf_sz - 1 &&
+				  (n = read(pipefd[0], errbuf + total, errbuf_sz - 1 - total)) > 0)
+			{
+				total += (size_t)n;
+			}
+			errbuf[total] = '\0';
+		}
+		close(pipefd[0]);
+	}
+}
+
+static bool buf_is_zero(const uint8_t *buf, size_t len)
+{
+	size_t i;
+	for(i = 0; i < len; i++)
+	{
+		if(buf[i] != 0) { return false; }
+	}
+	return true;
+}
+
+static int run_reader_config_tests(void)
+{
+	int failures = 0;
+	struct s_reader rdr;
+	char errbuf[256];
+
+	memset(&rdr, 0, sizeof(rdr));
+	reader_set_defaults(&rdr);
+
+	/* nuid: valid, invalid length, invalid hex, clear, and no secret leak in stderr */
+	chk_reader_capture_stderr("nuid", "deAdBeEf", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.nuid_length != 4 || !hex_equal(rdr.nuid, 4, "DEADBEEF") || errbuf[0] != '\0')
+	{
+		test_failf("nuid valid parse failed (len=%u err='%s')", rdr.nuid_length, errbuf);
+		failures++;
+	}
+
+	chk_reader_capture_stderr("nuid", "1234567", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.nuid_length != 0 || !buf_is_zero(rdr.nuid, sizeof(rdr.nuid)) ||
+	   strstr(errbuf, "parse error") == NULL || strstr(errbuf, "1234567") != NULL)
+	{
+		test_failf("nuid short-length reject/redaction failed (len=%u err='%s')", rdr.nuid_length, errbuf);
+		failures++;
+	}
+
+	chk_reader_capture_stderr("nuid", "deAdBeEf", &rdr, errbuf, sizeof(errbuf));
+	chk_reader_capture_stderr("nuid", "DEADBEEG", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.nuid_length != 0 || !buf_is_zero(rdr.nuid, sizeof(rdr.nuid)) ||
+	   strstr(errbuf, "parse error") == NULL || strstr(errbuf, "DEADBEEG") != NULL)
+	{
+		test_failf("nuid invalid-hex reject/redaction failed (len=%u err='%s')", rdr.nuid_length, errbuf);
+		failures++;
+	}
+
+	chk_reader_capture_stderr("nuid", "deAdBeEf", &rdr, errbuf, sizeof(errbuf));
+	chk_reader_capture_stderr("nuid", "", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.nuid_length != 0 || !buf_is_zero(rdr.nuid, sizeof(rdr.nuid)) || errbuf[0] != '\0')
+	{
+		test_failf("nuid empty clear failed (len=%u err='%s')", rdr.nuid_length, errbuf);
+		failures++;
+	}
+
+#ifdef READER_IRDETO
+	/* irdeto_cwekey: valid, malformed/legacy-slot reject + redaction, empty clear */
+	chk_reader_capture_stderr("irdeto_cwekey", "0123456789abcdef0123456789ABCDEF", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.irdeto_cwekey_length != 16 ||
+	   !hex_equal(rdr.irdeto_cwekey, 16, "0123456789ABCDEF0123456789ABCDEF") || errbuf[0] != '\0')
+	{
+		test_failf("irdeto_cwekey valid parse failed (len=%u err='%s')", rdr.irdeto_cwekey_length, errbuf);
+		failures++;
+	}
+
+	chk_reader_capture_stderr("irdeto_cwekey", "0123456789ABCDEF0123456789ABCDEF,0", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.irdeto_cwekey_length != 0 || !buf_is_zero(rdr.irdeto_cwekey, sizeof(rdr.irdeto_cwekey)) ||
+	   strstr(errbuf, "parse error") == NULL || strstr(errbuf, "0123456789ABCDEF") != NULL)
+	{
+		test_failf("irdeto_cwekey comma-list reject/redaction failed (len=%u err='%s')",
+				   rdr.irdeto_cwekey_length, errbuf);
+		failures++;
+	}
+
+	chk_reader_capture_stderr("irdeto_cwekey", "0123456789abcdef0123456789ABCDEF", &rdr, errbuf, sizeof(errbuf));
+	chk_reader_capture_stderr("irdeto_cwekey", "0123456789abcdef0123456789ABCDEG", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.irdeto_cwekey_length != 0 || !buf_is_zero(rdr.irdeto_cwekey, sizeof(rdr.irdeto_cwekey)) ||
+	   strstr(errbuf, "parse error") == NULL || strstr(errbuf, "0123456789abcdef") != NULL)
+	{
+		test_failf("irdeto_cwekey invalid-hex reject/redaction failed (len=%u err='%s')",
+				   rdr.irdeto_cwekey_length, errbuf);
+		failures++;
+	}
+
+	chk_reader_capture_stderr("irdeto_cwekey", "0123456789abcdef0123456789ABCDEF", &rdr, errbuf, sizeof(errbuf));
+	chk_reader_capture_stderr("irdeto_cwekey", "", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.irdeto_cwekey_length != 0 || !buf_is_zero(rdr.irdeto_cwekey, sizeof(rdr.irdeto_cwekey)) || errbuf[0] != '\0')
+	{
+		test_failf("irdeto_cwekey empty clear failed (len=%u err='%s')", rdr.irdeto_cwekey_length, errbuf);
+		failures++;
+	}
+
+	/* l2b_signkey: valid + invalid-hex redaction */
+	chk_reader_capture_stderr("l2b_signkey", "ffeeddccbbaa99887766554433221100", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.l2b_signkey_length != 16 ||
+	   !hex_equal(rdr.l2b_signkey, 16, "FFEEDDCCBBAA99887766554433221100") || errbuf[0] != '\0')
+	{
+		test_failf("l2b_signkey valid parse failed (len=%u err='%s')", rdr.l2b_signkey_length, errbuf);
+		failures++;
+	}
+
+	chk_reader_capture_stderr("l2b_signkey", "ffeeddccbbaa9988776655443322110Z", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.l2b_signkey_length != 0 || !buf_is_zero(rdr.l2b_signkey, sizeof(rdr.l2b_signkey)) ||
+	   strstr(errbuf, "parse error") == NULL || strstr(errbuf, "ffeeddccbbaa") != NULL)
+	{
+		test_failf("l2b_signkey invalid-hex reject/redaction failed (len=%u err='%s')",
+				   rdr.l2b_signkey_length, errbuf);
+		failures++;
+	}
+
+	/* l2b_deskey: valid, invalid-hex reject + redaction, empty clear */
+	chk_reader_capture_stderr("l2b_deskey", "1122334455667788", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.l2b_deskey_length != 8 ||
+	   !hex_equal(rdr.l2b_deskey, 8, "1122334455667788") || errbuf[0] != '\0')
+	{
+		test_failf("l2b_deskey valid parse failed (len=%u err='%s')", rdr.l2b_deskey_length, errbuf);
+		failures++;
+	}
+
+	chk_reader_capture_stderr("l2b_deskey", "112233445566778Z", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.l2b_deskey_length != 0 || !buf_is_zero(rdr.l2b_deskey, sizeof(rdr.l2b_deskey)) ||
+	   strstr(errbuf, "parse error") == NULL || strstr(errbuf, "11223344") != NULL)
+	{
+		test_failf("l2b_deskey invalid-hex reject/redaction failed (len=%u err='%s')",
+				   rdr.l2b_deskey_length, errbuf);
+		failures++;
+	}
+
+	chk_reader_capture_stderr("l2b_deskey", "1122334455667788", &rdr, errbuf, sizeof(errbuf));
+	chk_reader_capture_stderr("l2b_deskey", "", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.l2b_deskey_length != 0 || !buf_is_zero(rdr.l2b_deskey, sizeof(rdr.l2b_deskey)) || errbuf[0] != '\0')
+	{
+		test_failf("l2b_deskey empty clear failed (len=%u err='%s')", rdr.l2b_deskey_length, errbuf);
+		failures++;
+	}
+
+	/* swapecmreply: default 0, toggle 1 -> 0 */
+	if(rdr.swapecmreply != 0)
+	{
+		test_failf("swapecmreply default expected 0, got %d", rdr.swapecmreply);
+		failures++;
+	}
+	chk_reader_capture_stderr("swapecmreply", "1", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.swapecmreply != 1)
+	{
+		test_failf("swapecmreply=1 expected 1, got %d", rdr.swapecmreply);
+		failures++;
+	}
+	chk_reader_capture_stderr("swapecmreply", "0", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.swapecmreply != 0)
+	{
+		test_failf("swapecmreply=0 expected 0, got %d", rdr.swapecmreply);
+		failures++;
+	}
+#endif
+
+	/* write_server() serialization + hw_only_settings filtering */
+	{
+		char tmpdir[] = "/tmp/oscam_test_rdr_XXXXXX";
+		if(mkdtemp(tmpdir))
+		{
+			char saved_confdir[128];
+			LLIST *saved_readers = configured_readers;
+			int8_t saved_full_cfg = cfg.http_full_cfg;
+			int8_t saved_overwrite_bak = cfg.http_overwrite_bak_file;
+			struct s_reader hw_rdr, proxy_rdr;
+			LLIST *test_readers = ll_create("test_readers");
+			char srv_path[256], bak_path[256], tmp_path[256];
+
+			cs_strncpy(saved_confdir, cs_confdir, sizeof(saved_confdir));
+			snprintf(cs_confdir, 128, "%s/", tmpdir);
+			snprintf(srv_path, sizeof(srv_path), "%s/oscam.server", tmpdir);
+			snprintf(bak_path, sizeof(bak_path), "%s/oscam.server.bak", tmpdir);
+			snprintf(tmp_path, sizeof(tmp_path), "%s/oscam.server.tmp", tmpdir);
+
+			memset(&hw_rdr, 0, sizeof(hw_rdr));
+			reader_set_defaults(&hw_rdr);
+			cs_strncpy(hw_rdr.label, "test_hw", sizeof(hw_rdr.label));
+			hw_rdr.typ = R_MOUSE;
+			chk_reader_capture_stderr("nuid", "deadbeef", &hw_rdr, errbuf, sizeof(errbuf));
+#ifdef READER_IRDETO
+			chk_reader_capture_stderr("irdeto_cwekey", "0123456789abcdef0123456789abcdef", &hw_rdr, errbuf, sizeof(errbuf));
+			chk_reader_capture_stderr("l2b_signkey", "ffeeddccbbaa99887766554433221100", &hw_rdr, errbuf, sizeof(errbuf));
+			chk_reader_capture_stderr("l2b_deskey", "1122334455667788", &hw_rdr, errbuf, sizeof(errbuf));
+			chk_reader_capture_stderr("swapecmreply", "1", &hw_rdr, errbuf, sizeof(errbuf));
+#endif
+
+			memset(&proxy_rdr, 0, sizeof(proxy_rdr));
+			reader_set_defaults(&proxy_rdr);
+			cs_strncpy(proxy_rdr.label, "test_proxy", sizeof(proxy_rdr.label));
+			proxy_rdr.typ = R_CCCAM;
+			chk_reader_capture_stderr("nuid", "12345678", &proxy_rdr, errbuf, sizeof(errbuf));
+#ifdef READER_IRDETO
+			chk_reader_capture_stderr("irdeto_cwekey", "0123456789abcdef0123456789abcdef", &proxy_rdr, errbuf, sizeof(errbuf));
+			chk_reader_capture_stderr("l2b_signkey", "ffeeddccbbaa99887766554433221100", &proxy_rdr, errbuf, sizeof(errbuf));
+			chk_reader_capture_stderr("l2b_deskey", "1122334455667788", &proxy_rdr, errbuf, sizeof(errbuf));
+			chk_reader_capture_stderr("swapecmreply", "1", &proxy_rdr, errbuf, sizeof(errbuf));
+#endif
+
+			if(test_readers)
+			{
+				ll_append(test_readers, &hw_rdr);
+				ll_append(test_readers, &proxy_rdr);
+				configured_readers = test_readers;
+				cfg.http_full_cfg = 0;
+				cfg.http_overwrite_bak_file = 1;
+
+				if(write_server() != 0)
+				{
+					test_failf("write_server() failed");
+					failures++;
+				}
+				else
+				{
+					FILE *f = fopen(srv_path, "r");
+					if(!f)
+					{
+						test_failf("could not read generated oscam.server");
+						failures++;
+					}
+					else
+					{
+						char content[4096];
+						size_t n = fread(content, 1, sizeof(content) - 1, f);
+						content[n] = '\0';
+						fclose(f);
+
+						char *proxy_pos = strstr(content, "test_proxy");
+						if(!proxy_pos)
+						{
+							test_failf("generated oscam.server missing test_proxy section");
+							failures++;
+						}
+						else
+						{
+							*proxy_pos = '\0';
+							const char *hw_sec = content;
+							const char *proxy_sec = proxy_pos + 1;
+							if(!strstr(hw_sec, "nuid") || !strstr(hw_sec, "DEADBEEF"))
+							{
+								test_failf("hw reader missing serialized nuid");
+								failures++;
+							}
+							if(strstr(proxy_sec, "nuid"))
+							{
+								test_failf("proxy reader leaked hw-only nuid");
+								failures++;
+							}
+#ifdef READER_IRDETO
+							if(!strstr(hw_sec, "irdeto_cwekey") ||
+							   !strstr(hw_sec, "0123456789ABCDEF0123456789ABCDEF") ||
+							   !strstr(hw_sec, "l2b_signkey") ||
+							   !strstr(hw_sec, "FFEEDDCCBBAA99887766554433221100") ||
+							   !strstr(hw_sec, "l2b_deskey") ||
+							   !strstr(hw_sec, "1122334455667788") ||
+							   !strstr(hw_sec, "swapecmreply"))
+							{
+								test_failf("hw reader missing serialized Irdeto options");
+								failures++;
+							}
+							if(strstr(proxy_sec, "irdeto_cwekey") ||
+							   strstr(proxy_sec, "l2b_signkey") ||
+							   strstr(proxy_sec, "l2b_deskey") ||
+							   strstr(proxy_sec, "swapecmreply"))
+							{
+								test_failf("proxy reader leaked hw-only Irdeto options");
+								failures++;
+							}
+#endif
+						}
+					}
+				}
+				ll_destroy(&test_readers);
+			}
+			else
+			{
+				test_failf("ll_create(test_readers) failed");
+				failures++;
+			}
+
+			configured_readers = saved_readers;
+			cfg.http_full_cfg = saved_full_cfg;
+			cfg.http_overwrite_bak_file = saved_overwrite_bak;
+			cs_strncpy(cs_confdir, saved_confdir, 128);
+			unlink(srv_path);
+			unlink(bak_path);
+			unlink(tmp_path);
+			rmdir(tmpdir);
+		}
+		else
+		{
+			test_failf("mkdtemp() failed for reader config test");
+			failures++;
+		}
+	}
+
+	return failures;
+}
+#endif
 
 static int run_b2i_tests(void)
 {
@@ -3108,6 +3466,9 @@ int run_all_tests(void)
 
 	failures += run_suite("config: parsers & formatters",  run_config_parser_tests);
 	failures += run_suite("config: mk_t formatting/leaks", run_mk_t_tests);
+#if defined(READER_IRDETO) || defined(READER_NAGRA_MERLIN)
+	failures += run_suite("config: reader Irdeto/NUID",    run_reader_config_tests);
+#endif
 	failures += run_suite("core: b2i conversion",          run_b2i_tests);
 	failures += run_suite("core: CSPRNG get_random_bytes", run_random_bytes_tests);
 #ifdef CW_CYCLE_CHECK

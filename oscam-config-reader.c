@@ -482,7 +482,7 @@ static void boxkey_fn(const char *token, char *value, void *setting, FILE *f)
 }
 #endif
 
-#if defined(READER_NAGRA) || defined(READER_NAGRA_MERLIN)
+#if defined(READER_NAGRA) || defined(READER_NAGRA_MERLIN) || defined(READER_IRDETO)
 static void param_fn(const char *token, char *value, void *setting, long data, FILE *f)
 {
 	uint8_t *var = setting, valid_len = data & 0xFF;
@@ -493,7 +493,12 @@ static void param_fn(const char *token, char *value, void *setting, long data, F
 		if(len != valid_len * 2 || key_atob_l(value, var, len))
 		{
 			if(len > 0)
-				{ fprintf(stderr, "reader %s parse error, %s=%s\n", token, token, value); }
+			{
+				if(len != valid_len * 2)
+					{ fprintf(stderr, "reader %s parse error (expected %u hex chars, got %d)\n", token, valid_len * 2, len); }
+				else
+					{ fprintf(stderr, "reader %s parse error (invalid hex value)\n", token); }
+			}
 			*var_len = 0;
 			memset(var, 0, valid_len);
 		}
@@ -1270,6 +1275,9 @@ static const struct config_list reader_opts[] =
 	DEF_OPT_FUNC("cwpkkey"                        , 0,                                    cwpkkey_fn),
 	DEF_OPT_FUNC("deskey"                         , 0,                                    deskey_fn),
 #endif
+#if defined(READER_IRDETO) || defined(READER_NAGRA_MERLIN)
+	DEF_OPT_FUNC_X("nuid"                         , OFS(nuid),                            param_fn, SIZEOF(nuid) ^ (OFS(nuid_length) - OFS(nuid)) << 8),
+#endif
 #ifdef READER_NAGRA_MERLIN
 	DEF_OPT_FUNC_X("mod1"                         , OFS(mod1),                            param_fn, SIZEOF(mod1) ^ (OFS(mod1_length) - OFS(mod1)) << 8),
 	DEF_OPT_FUNC_X("idird"                        , OFS(idird),                           param_fn, SIZEOF(idird) ^ (OFS(idird_length) - OFS(idird)) << 8),
@@ -1280,7 +1288,6 @@ static const struct config_list reader_opts[] =
 	DEF_OPT_FUNC_X("key3310"                      , OFS(key3310),                         param_fn, SIZEOF(key3310) ^ (OFS(key3310_length) - OFS(key3310)) << 8),
 	DEF_OPT_FUNC_X("data50"                       , OFS(data50),                          param_fn, SIZEOF(data50) ^ (OFS(data50_length) - OFS(data50)) << 8),
 	DEF_OPT_FUNC_X("mod50"                        , OFS(mod50),                           param_fn, SIZEOF(mod50) ^ (OFS(mod50_length) - OFS(mod50)) << 8),
-	DEF_OPT_FUNC_X("nuid"                         , OFS(nuid),                            param_fn, SIZEOF(nuid) ^ (OFS(nuid_length) - OFS(nuid)) << 8),
 	DEF_OPT_FUNC_X("forcepair"                    , OFS(forcepair),                       param_fn, SIZEOF(forcepair) ^ (OFS(forcepair_length) - OFS(forcepair)) << 8),
 	DEF_OPT_FUNC_X("otpcsc"                       , OFS(otpcsc),                          param_fn, SIZEOF(otpcsc) ^ (OFS(otpcsc_length) - OFS(otpcsc)) << 8),
 	DEF_OPT_FUNC_X("otacsc"                       , OFS(otacsc),                          param_fn, SIZEOF(otacsc) ^ (OFS(otacsc_length) - OFS(otacsc)) << 8),
@@ -1331,6 +1338,10 @@ static const struct config_list reader_opts[] =
 #endif
 #ifdef READER_IRDETO
 	DEF_OPT_INT8("force_irdeto"                   , OFS(force_irdeto),                    0),
+	DEF_OPT_INT8("swapecmreply"                   , OFS(swapecmreply),                    0),
+	DEF_OPT_FUNC_X("irdeto_cwekey"                , OFS(irdeto_cwekey),                   param_fn, SIZEOF(irdeto_cwekey) ^ (OFS(irdeto_cwekey_length) - OFS(irdeto_cwekey)) << 8),
+	DEF_OPT_FUNC_X("l2b_signkey"                  , OFS(l2b_signkey),                     param_fn, SIZEOF(l2b_signkey) ^ (OFS(l2b_signkey_length) - OFS(l2b_signkey)) << 8),
+	DEF_OPT_FUNC_X("l2b_deskey"                   , OFS(l2b_deskey),                      param_fn, SIZEOF(l2b_deskey) ^ (OFS(l2b_deskey_length) - OFS(l2b_deskey)) << 8),
 #endif
 #ifdef READER_CRYPTOWORKS
 	DEF_OPT_INT8("needsglobalfirst"               , OFS(needsglobalfirst),                0),
@@ -1440,10 +1451,10 @@ static bool reader_check_setting(const struct config_list *UNUSED(clist), void *
 	static const char *hw_only_settings[] =
 	{
 		"readnano", "resetcycle", "smargopatch", "autospeed", "sc8in1_dtrrts_patch", "boxid","fix07",
-		"fix9993", "rsakey", "deskey", "card_startdate_basemonth", "card_startdate_baseyear", "card_expiredate_basemonth", "card_expiredate_baseyear", "ins7e", "ins42", "ins7e11", "ins2e06", "k1_generic", "k1_unique", "force_irdeto", "boxkey",
+		"fix9993", "rsakey", "deskey", "card_startdate_basemonth", "card_startdate_baseyear", "card_expiredate_basemonth", "card_expiredate_baseyear", "ins7e", "ins42", "ins7e11", "ins2e06", "k1_generic", "k1_unique", "force_irdeto", "boxkey", "l2b_signkey", "l2b_deskey", "swapecmreply", "nuid", "irdeto_cwekey",
 		"atr", "detect", "nagra_read", "mhz", "cardmhz", "readtiers", "read_old_classes", "use_gpio", "needsglobalfirst",
 #ifdef READER_NAGRA_MERLIN
-		"mod1", "idird", "cmd0eprov", "mod2", "key3588", "key3460", "key3310", "data50", "mod50", "nuid", "forcepair", "otpcsc", "otacsc", "cwpkcaid", "headermode", "cwekey0", "cwekey1", "cwekey2", "cwekey3", "cwekey4", "cwekey5", "cwekey6", "cwekey7", "cwekey8", "cwekey9", "cwekey10", "cwekey11", "cwekey12", "cwekey13", "cwekey14", "cwekey15", "cwekey16",
+		"mod1", "idird", "cmd0eprov", "mod2", "key3588", "key3460", "key3310", "data50", "mod50", "forcepair", "otpcsc", "otacsc", "cwpkcaid", "headermode", "cwekey0", "cwekey1", "cwekey2", "cwekey3", "cwekey4", "cwekey5", "cwekey6", "cwekey7", "cwekey8", "cwekey9", "cwekey10", "cwekey11", "cwekey12", "cwekey13", "cwekey14", "cwekey15", "cwekey16",
 #endif
 #if defined(READER_NAGRA)
 		"cak63nuid", "cak63cwekey",

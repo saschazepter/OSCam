@@ -189,6 +189,31 @@ set TA1 byte for NDS Videoguard 2 SCs, valid for physical readers only, default:
 1 = force Irdeto SC mode even if RSA key is set for Irdeto tunnled Nagravion SC, default:0
 .RE
 .PP
+\fBl2b_signkey\fP = \fB16-byte hex key\fP
+.RS 3n
+16-byte (32 hex chars) IPRCiLayer handshake signkey; when set, enables Irdeto L2B dynamic CamKey exchange (requires a valid odd 64-byte RSA modulus in \fBrsakey\fP, and 8-byte \fBl2b_deskey\fP for L2B). Automatic L2A fallback (on L2B unsupported-mode status 0x0009) and classic fallback (only if L2A also returns 0x0009, without reusing \fBrsakey\fP as static CAM key data) are currently T=0 only, valid for physical readers only, default:none
+.RE
+.PP
+\fBl2b_deskey\fP = \fB8-byte hex key\fP
+.RS 3n
+8-byte (16 hex chars) DES key used for Irdeto L2B 6-round CamKey derivation; required for L2B dynamic CamKey initialization (not required for T=0 L2A fallback). Breaking configuration migration: OSCam does not embed a hardcoded DES derivation key, so existing L2B configurations migrating from builds with a built-in key must set \fBl2b_deskey\fP explicitly, valid for physical readers only, default:none
+.RE
+.PP
+\fBnuid\fP = \fB8 hexadecimal characters\fP
+.RS 3n
+Four-byte PairingID/NUID used by Nagra Merlin (CAK7) and Irdeto. On Irdeto, sent during initialization to enable pairing and CWPK setup when configured.
+.RE
+.PP
+\fBirdeto_cwekey\fP = \fB32 hexadecimal characters\fP
+.RS 3n
+16-byte Irdeto CWPK key used as two 8-byte DES keys for mode-dependent CW decryption after the session layer. Requires \fBnuid\fP; successful pairing without \fBirdeto_cwekey\fP fails initialization, valid for physical readers only, default:none
+.RE
+.PP
+\fBswapecmreply\fP = \fB0\fP|\fB1\fP
+.RS 3n
+1 = swap the four-byte halves of each control word after paired two-key 3DES decryption (reply mode 2). Default is 0.
+.RE
+.PP
 \fBnagra_read\fP = \fB0\fP|\fB1\fP|\fB2\fP
 .RS 3n
 read Nagravison records (on NCMED SCs only):
@@ -200,7 +225,7 @@ read Nagravison records (on NCMED SCs only):
 .PP
 \fBrsakey\fP = \fBRSA key\fP
 .RS 3n
-RSA key for Nagravision/Tiger SCs, CAM key data for Irdeto SCs, Conax SCs, default:none
+RSA key for Nagravision/Tiger SCs, Conax SCs, or Irdeto SCs (static CAM key data when \fBl2b_signkey\fP is unset, or 64-byte odd RSA modulus when \fBl2b_signkey\fP is set; not reused as static CAM key data during classic fallback), default:none
 .RE
 .PP
 \fBdeskey\fP = \fBDES key\fP
