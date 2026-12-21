@@ -1657,7 +1657,7 @@ static int32_t irdeto_card_init_classic(struct s_reader *reader, ATR *newatr)
 		{
 			t0 = 1;
 			anspadd = 8;
-			rdr_log(reader, "Hist. Bytes: %s", atr + 5);
+			rdr_log(reader, "Hist. Bytes: %.*s", atr_size > 5 ? (int)(atr_size - 5) : 0, atr + 5);
 		}
 		else
 		{
