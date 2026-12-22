@@ -557,13 +557,13 @@ static int32_t irdeto_pairing_init(struct s_reader *reader)
 	csystem_data->cwpk_ready = false;
 	csystem_data->cwpk_two_key = false;
 	l2b_zero_mem(csystem_data->cwpk, sizeof(csystem_data->cwpk));
-	if(!reader->nuid_length)
+	if(!reader->cssn_length)
 	{
 		return OK;
 	}
-	if(reader->nuid_length != sizeof(reader->nuid))
+	if(reader->cssn_length != sizeof(reader->cssn))
 	{
-		rdr_log(reader, "NUID must contain four bytes");
+		rdr_log(reader, "CSSN must contain four bytes");
 		return ERROR;
 	}
 	csystem_data->cwpk_enabled = true;
@@ -571,9 +571,9 @@ static int32_t irdeto_pairing_init(struct s_reader *reader)
 	def_resp;
 	uint8_t cmd[] = { 0x02, 0x51, 0x01, 0x03, 0x04, 0, 0, 0, 0 };
 	uint16_t pair_status = 0;
-	memcpy(cmd + 5, reader->nuid, sizeof(reader->nuid));
-	rdr_log_sensitive(reader, "PairingID: {%02X%02X%02X%02X}",
-		reader->nuid[0], reader->nuid[1], reader->nuid[2], reader->nuid[3]);
+	memcpy(cmd + 5, reader->cssn, sizeof(reader->cssn));
+	rdr_log_sensitive(reader, "CSSN: {%02X%02X%02X%02X}",
+		reader->cssn[0], reader->cssn[1], reader->cssn[2], reader->cssn[3]);
 	enum irdeto_pairing_rc rc = irdeto_pairing_cmd(reader, cmd, cta_res, &cta_lr, &pair_status);
 	if(rc == IRDETO_PAIR_IO_ERROR)
 	{

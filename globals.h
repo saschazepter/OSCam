@@ -1712,8 +1712,6 @@ struct s_reader										// contains device info, reader info and card info
 	uint8_t			cak7type;
 	uint8_t			cwpkcaid[2];
 	uint8_t			cwpkcaid_length;
-#endif
-#if defined(READER_IRDETO) || defined(READER_NAGRA_MERLIN)
 	uint8_t			nuid[4];
 	uint8_t			nuid_length;
 #endif
@@ -1728,6 +1726,8 @@ struct s_reader										// contains device info, reader info and card info
 	uint8_t			l2b_deskey[8];					// L2B CamKey 6-round DES derivation key (8 bytes)
 	uint8_t			l2b_deskey_length;
 	int8_t			swapecmreply;
+	uint8_t			cssn[4];						// Irdeto Chipset Serial Number (4 bytes) for pairing
+	uint8_t			cssn_length;
 	uint8_t			irdeto_cwekey[16];
 	uint8_t			irdeto_cwekey_length;
 #endif

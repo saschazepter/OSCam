@@ -644,6 +644,7 @@ static int run_reader_config_tests(void)
 	memset(&rdr, 0, sizeof(rdr));
 	reader_set_defaults(&rdr);
 
+#ifdef READER_NAGRA_MERLIN
 	/* nuid: valid, invalid length, invalid hex, clear, and no secret leak in stderr */
 	chk_reader_capture_stderr("nuid", "deAdBeEf", &rdr, errbuf, sizeof(errbuf));
 	if(rdr.nuid_length != 4 || !hex_equal(rdr.nuid, 4, "DEADBEEF") || errbuf[0] != '\0')
@@ -676,8 +677,42 @@ static int run_reader_config_tests(void)
 		test_failf("nuid empty clear failed (len=%u err='%s')", rdr.nuid_length, errbuf);
 		failures++;
 	}
+#endif
 
 #ifdef READER_IRDETO
+	/* cssn: valid, invalid length, invalid hex, clear, and no secret leak in stderr */
+	chk_reader_capture_stderr("cssn", "caFeBaBe", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.cssn_length != 4 || !hex_equal(rdr.cssn, 4, "CAFEBABE") || errbuf[0] != '\0')
+	{
+		test_failf("cssn valid parse failed (len=%u err='%s')", rdr.cssn_length, errbuf);
+		failures++;
+	}
+
+	chk_reader_capture_stderr("cssn", "1234567", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.cssn_length != 0 || !buf_is_zero(rdr.cssn, sizeof(rdr.cssn)) ||
+	   strstr(errbuf, "parse error") == NULL || strstr(errbuf, "1234567") != NULL)
+	{
+		test_failf("cssn short-length reject/redaction failed (len=%u err='%s')", rdr.cssn_length, errbuf);
+		failures++;
+	}
+
+	chk_reader_capture_stderr("cssn", "caFeBaBe", &rdr, errbuf, sizeof(errbuf));
+	chk_reader_capture_stderr("cssn", "CAFEBABG", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.cssn_length != 0 || !buf_is_zero(rdr.cssn, sizeof(rdr.cssn)) ||
+	   strstr(errbuf, "parse error") == NULL || strstr(errbuf, "CAFEBABG") != NULL)
+	{
+		test_failf("cssn invalid-hex reject/redaction failed (len=%u err='%s')", rdr.cssn_length, errbuf);
+		failures++;
+	}
+
+	chk_reader_capture_stderr("cssn", "caFeBaBe", &rdr, errbuf, sizeof(errbuf));
+	chk_reader_capture_stderr("cssn", "", &rdr, errbuf, sizeof(errbuf));
+	if(rdr.cssn_length != 0 || !buf_is_zero(rdr.cssn, sizeof(rdr.cssn)) || errbuf[0] != '\0')
+	{
+		test_failf("cssn empty clear failed (len=%u err='%s')", rdr.cssn_length, errbuf);
+		failures++;
+	}
+
 	/* irdeto_cwekey: valid, malformed/legacy-slot reject + redaction, empty clear */
 	chk_reader_capture_stderr("irdeto_cwekey", "0123456789abcdef0123456789ABCDEF", &rdr, errbuf, sizeof(errbuf));
 	if(rdr.irdeto_cwekey_length != 16 ||
@@ -801,8 +836,11 @@ static int run_reader_config_tests(void)
 			reader_set_defaults(&hw_rdr);
 			cs_strncpy(hw_rdr.label, "test_hw", sizeof(hw_rdr.label));
 			hw_rdr.typ = R_MOUSE;
+#ifdef READER_NAGRA_MERLIN
 			chk_reader_capture_stderr("nuid", "deadbeef", &hw_rdr, errbuf, sizeof(errbuf));
+#endif
 #ifdef READER_IRDETO
+			chk_reader_capture_stderr("cssn", "cafebabe", &hw_rdr, errbuf, sizeof(errbuf));
 			chk_reader_capture_stderr("irdeto_cwekey", "0123456789abcdef0123456789abcdef", &hw_rdr, errbuf, sizeof(errbuf));
 			chk_reader_capture_stderr("l2b_signkey", "ffeeddccbbaa99887766554433221100", &hw_rdr, errbuf, sizeof(errbuf));
 			chk_reader_capture_stderr("l2b_deskey", "1122334455667788", &hw_rdr, errbuf, sizeof(errbuf));
@@ -813,8 +851,11 @@ static int run_reader_config_tests(void)
 			reader_set_defaults(&proxy_rdr);
 			cs_strncpy(proxy_rdr.label, "test_proxy", sizeof(proxy_rdr.label));
 			proxy_rdr.typ = R_CCCAM;
+#ifdef READER_NAGRA_MERLIN
 			chk_reader_capture_stderr("nuid", "12345678", &proxy_rdr, errbuf, sizeof(errbuf));
+#endif
 #ifdef READER_IRDETO
+			chk_reader_capture_stderr("cssn", "87654321", &proxy_rdr, errbuf, sizeof(errbuf));
 			chk_reader_capture_stderr("irdeto_cwekey", "0123456789abcdef0123456789abcdef", &proxy_rdr, errbuf, sizeof(errbuf));
 			chk_reader_capture_stderr("l2b_signkey", "ffeeddccbbaa99887766554433221100", &proxy_rdr, errbuf, sizeof(errbuf));
 			chk_reader_capture_stderr("l2b_deskey", "1122334455667788", &proxy_rdr, errbuf, sizeof(errbuf));
@@ -860,6 +901,7 @@ static int run_reader_config_tests(void)
 							*proxy_pos = '\0';
 							const char *hw_sec = content;
 							const char *proxy_sec = proxy_pos + 1;
+#ifdef READER_NAGRA_MERLIN
 							if(!strstr(hw_sec, "nuid") || !strstr(hw_sec, "DEADBEEF"))
 							{
 								test_failf("hw reader missing serialized nuid");
@@ -870,8 +912,11 @@ static int run_reader_config_tests(void)
 								test_failf("proxy reader leaked hw-only nuid");
 								failures++;
 							}
+#endif
 #ifdef READER_IRDETO
-							if(!strstr(hw_sec, "irdeto_cwekey") ||
+							if(!strstr(hw_sec, "cssn") ||
+							   !strstr(hw_sec, "CAFEBABE") ||
+							   !strstr(hw_sec, "irdeto_cwekey") ||
 							   !strstr(hw_sec, "0123456789ABCDEF0123456789ABCDEF") ||
 							   !strstr(hw_sec, "l2b_signkey") ||
 							   !strstr(hw_sec, "FFEEDDCCBBAA99887766554433221100") ||
@@ -882,7 +927,8 @@ static int run_reader_config_tests(void)
 								test_failf("hw reader missing serialized Irdeto options");
 								failures++;
 							}
-							if(strstr(proxy_sec, "irdeto_cwekey") ||
+							if(strstr(proxy_sec, "cssn") ||
+							   strstr(proxy_sec, "irdeto_cwekey") ||
 							   strstr(proxy_sec, "l2b_signkey") ||
 							   strstr(proxy_sec, "l2b_deskey") ||
 							   strstr(proxy_sec, "swapecmreply"))
@@ -3467,7 +3513,7 @@ int run_all_tests(void)
 	failures += run_suite("config: parsers & formatters",  run_config_parser_tests);
 	failures += run_suite("config: mk_t formatting/leaks", run_mk_t_tests);
 #if defined(READER_IRDETO) || defined(READER_NAGRA_MERLIN)
-	failures += run_suite("config: reader Irdeto/NUID",    run_reader_config_tests);
+	failures += run_suite("config: reader Irdeto/Nagra",   run_reader_config_tests);
 #endif
 	failures += run_suite("core: b2i conversion",          run_b2i_tests);
 	failures += run_suite("core: CSPRNG get_random_bytes", run_random_bytes_tests);
