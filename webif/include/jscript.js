@@ -39,6 +39,13 @@ function initDoc() {
 	oCounterTimer = window.setInterval(runReloadCounter, 1000);
 };
 
+/* Show all detail rows of a peer if any of them is hidden (e.g. by the search), else hide them all */
+function toggleDetailRows(classname) {
+	var $rows = $('.' + classname);
+	var anyHidden = $rows.filter(function () { return this.style.display === 'none'; }).length > 0;
+	$rows.removeData('search-display').toggle(anyHidden);
+}
+
 /* Helpers matching server-side application/x-www-form-urlencoded encoding (+ for spaces) */
 function decodeFormComponent(str) {
 	if (str == null) return '';
