@@ -9200,6 +9200,7 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 #ifdef CS_CACHEEX_AIO
 			tpl_addVar(vars, TPLAPPEND, rowvariable, tpl_getTpl(vars, "CACHEEXAIOTABLEROW"));
 #else
+			tpl_addVar(vars, TPLADD, "ROWCLASS", "");
 			tpl_addVar(vars, TPLAPPEND, rowvariable, tpl_getTpl(vars, "CACHEEXTABLEROW"));
 #endif
 
@@ -9259,6 +9260,7 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 #ifdef CS_CACHEEX_AIO
 						tpl_addVar(vars, TPLAPPEND, rowvariable, tpl_getTpl(vars, "CACHEEXAIOTABLEROWSTATS"));
 #else
+						tpl_addVar(vars, TPLADD, "ROWCLASS", "detailrow");
 						tpl_addVar(vars, TPLAPPEND, rowvariable, tpl_getTpl(vars, "CACHEEXTABLEROW"));
 #endif
 					}

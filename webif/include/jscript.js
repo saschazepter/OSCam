@@ -576,16 +576,37 @@ $(function () {
 	});
 
 	// search related events
+	// rows with class "detailrow" belong to the closest row above without that class
 	$("#searchTerm").keyup(function () {
 		var value = $("#searchTerm").val().toLowerCase().trim();
+		var $parent = $();
+		var parentFound = true;
 		$("#dataTable tr").each(function (index) {
 			if (!index) return;
+			var isDetail = $(this).hasClass("detailrow");
+			var found = false;
 			$(this).find("td").each(function () {
 				var id = (($(this).data('sort-value') == undefined || $(this).hasClass("usercol2")) ? $(this).text() : $(this).data('sort-value').toString()).toLowerCase().trim();
 				var not_found = (id.indexOf(value) == -1);
-				$(this).closest('tr').toggle(!not_found);
+				if (!isDetail) $(this).closest('tr').toggle(!not_found);
+				found = !not_found;
 				return not_found;
 			});
+			if (!isDetail) {
+				$parent = $(this);
+				parentFound = found;
+				return;
+			}
+			// show only matching details if the parent itself does not match, else restore their previous state
+			var display = $(this).data('search-display');
+			if (!parentFound) {
+				if (display === undefined) $(this).data('search-display', this.style.display);
+				this.style.display = found ? '' : 'none';
+				if (found) $parent.show();
+			} else if (display !== undefined) {
+				this.style.display = display;
+				$(this).removeData('search-display');
+			}
 		});
 	});
 
@@ -2860,10 +2881,15 @@ function decodeVideoguardEMM(text, target, addHideButton) {
 					var f = t[u];
 					var l = n.children("tbody").children("tr");
 					l.each(function (t, n) {
+						// keep detail rows below their parent row
+						if (a.length && e(n).hasClass("detailrow")) {
+							a[a.length - 1][1].push(n);
+							return;
+						}
 						var r = e(n).children().eq(i);
 						var s = r.data("sort-value");
 						var o = typeof s !== "undefined" ? s : r.text();
-						a.push([o, n])
+						a.push([o, [n]])
 					});
 					a.sort(function (e, t) {
 						return f(e[0], t[0], o)
