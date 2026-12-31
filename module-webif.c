@@ -9238,6 +9238,9 @@ static char *send_oscam_cacheex(struct templatevars * vars, struct uriparams * p
 						tpl_addVar(vars, TPLADD, "PUSH", "");
 					}
 					tpl_addVar(vars, TPLADD, "HIT", "");
+					tpl_addVar(vars, TPLADD, "ERR", "");
+					tpl_addVar(vars, TPLADD, "ERRCW", "");
+					tpl_addVar(vars, TPLADD, "CWCINFO", "");
 #ifdef CS_CACHEEX_AIO
 					tpl_addVar(vars, TPLADD, "REL_CACHEXHITGOT", "");
 #endif
