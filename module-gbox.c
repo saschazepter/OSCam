@@ -36,22 +36,28 @@ static uint32_t gbox_add_local_cards(void);
 static int32_t gbox_send_ecm(struct s_client *cli, ECM_REQUEST *er);
 void start_gbx_ticker(void);
 
-char *get_gbox_tmp_fname(char *fext)
+static char *gbox_build_tmp_fname(char *buf, size_t buf_sz, const char *fext)
 {
-	static char gbox_tmpfile_buf[128];
-	memset(gbox_tmpfile_buf, 0, sizeof(gbox_tmpfile_buf));
+	memset(buf, 0, buf_sz);
 	const char *slash = "/";
 
 	if(!cfg.gbox_tmp_dir)
 	{
-		snprintf(gbox_tmpfile_buf, sizeof(gbox_tmpfile_buf), "%s%s%s",get_tmp_dir(), slash, fext);
+		snprintf(buf, buf_sz, "%s%s%s", get_tmp_dir(), slash, fext);
 	}
 	else
 	{
-		if(cfg.gbox_tmp_dir[cs_strlen(cfg.gbox_tmp_dir) - 1] == '/') { slash = ""; }
-		snprintf(gbox_tmpfile_buf, sizeof(gbox_tmpfile_buf), "%s%s%s", cfg.gbox_tmp_dir, slash, fext);
+		size_t dir_len = cs_strlen(cfg.gbox_tmp_dir);
+		if(dir_len > 0 && cfg.gbox_tmp_dir[dir_len - 1] == '/') { slash = ""; }
+		snprintf(buf, buf_sz, "%s%s%s", cfg.gbox_tmp_dir, slash, fext);
 	}
-	return gbox_tmpfile_buf;
+	return buf;
+}
+
+char *get_gbox_tmp_fname(char *fext)
+{
+	static char gbox_tmpfile_buf[128];
+	return gbox_build_tmp_fname(gbox_tmpfile_buf, sizeof(gbox_tmpfile_buf), fext);
 }
 
 uint16_t gbox_get_local_gbox_id(void)
@@ -233,12 +239,12 @@ void gbox_write_peer_onl(void)
 
 void gbox_write_version(void)
 {
-	char *fext = FILE_GBOX_VERSION;
-	char *fname = get_gbox_tmp_fname(fext);
+	char fname[128];
+	gbox_build_tmp_fname(fname, sizeof(fname), FILE_GBOX_VERSION);
 	FILE *fhandle = fopen(fname, "w");
 	if(!fhandle)
 	{
-		cs_log("Couldn't open %s: %s", get_gbox_tmp_fname(FILE_GBOX_VERSION), strerror(errno));
+		cs_log("Couldn't open %s: %s", fname, strerror(errno));
 		return;
 	}
 	fprintf(fhandle, "%02X.%02X  my-id: %04X rev: %01X.%01X\n", LOCAL_GBOX_MAJOR_VERSION, cfg.gbox_my_vers, local_gbox.id, local_gbx_rev >> 4, local_gbx_rev & 0xf);
@@ -487,8 +493,8 @@ void gbox_send_hello_packet(struct s_client *cli, int8_t packet, uint8_t *outbuf
 		memcpy(++ptr, gbox_get_my_checkcode(), 7);
 
 		ptr += 7;
-		*ptr = local_gbox.minor_version;
-		*(++ptr) = local_gbox.cpu_api;
+		*ptr = cfg.gbox_my_vers;
+		*(++ptr) = gbox_get_my_cpu_api();
 		memcpy(++ptr, cfg.gbox_hostname, hostname_len);
 		ptr += hostname_len;
 		*ptr = hostname_len;
@@ -2072,7 +2078,7 @@ static void gbox_send_dcw(struct s_client *cl, ECM_REQUEST *er)
 	}
 	else
 	{
-		if (local_gbox.minor_version == 0x2A)
+		if (cfg.gbox_my_vers == 0x2A)
 		{
 			buf[37] = 0xff; // gbox.net sends 0xff
 			buf[38] = 0xff; // gbox.net sends 0xff
@@ -2284,8 +2290,6 @@ static int8_t init_local_gbox(void)
 	int32_t i;
 	local_gbox.id = 0;
 	local_gbox.password = 0;
-	local_gbox.minor_version = cfg.gbox_my_vers;
-	local_gbox.cpu_api = gbox_get_my_cpu_api();
 	init_gbox_cards_list();
 
 	if(!cfg.gbox_port[0])
@@ -2674,7 +2678,7 @@ void gbox_send_good_night(void)
 
 void gbox_send_goodbye(struct s_client *cli) // indication that requested ECM failed
 {
-	if (local_gbox.minor_version != 0x2A)
+	if (cfg.gbox_my_vers != 0x2A)
 	{
 		uint8_t outbuf[15];
 		struct gbox_peer *peer = cli->gbox;

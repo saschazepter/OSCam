@@ -182,6 +182,7 @@ void gbox_send_good_night(void);
 void gbox_send_goodbye(struct s_client *cli);
 void restart_gbox_peer(char *rdrlabel, uint8_t all, uint16_t gbox_id);
 void write_msg_info(struct s_client *cli, uint8_t msg_id, uint8_t txt_id, uint16_t misc);
+void gbox_write_version(void);
 extern void gbx_local_card_stat(uint8_t crdstat, uint16_t caid);
 extern void gbox_send_init_hello(void);
 int8_t gbox_reader_hello_pending(struct s_client *cli);

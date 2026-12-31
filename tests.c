@@ -4405,6 +4405,137 @@ static int run_porttab_parser_tests(void)
 	return failures;
 }
 
+#ifdef MODULE_GBOX
+static int run_gbox_config_tests(void)
+{
+	int failures = 0;
+
+	uint8_t saved_full_cfg = cfg.http_full_cfg;
+	uint8_t saved_my_vers = cfg.gbox_my_vers;
+	uint8_t saved_my_cpu_api = cfg.gbox_my_cpu_api;
+	uint32_t saved_password = cfg.gbox_password;
+	char sec[] = "gbox";
+
+	/*
+	 * Regression: with http_full_cfg=1, invalid or empty values for
+	 * my_vers / my_cpu_api previously lacked `return;` and fell through
+	 * into fprintf_conf(NULL, ...), causing a NULL FILE* SIGSEGV.
+	 */
+	cfg.http_full_cfg = 1;
+
+	/* Valid my_vers values (1 and 2 hex digits, mixed case) */
+	{
+		char v_25[] = "25";
+		char v_a[] = "a";
+		char v_ff[] = "Ff";
+		config_set(sec, "my_vers", v_25);
+		if(cfg.gbox_my_vers != 0x25)
+		{
+			test_failf("gbox my_vers='25': got 0x%02X, expected 0x25", cfg.gbox_my_vers);
+			failures++;
+		}
+		config_set(sec, "my_vers", v_a);
+		if(cfg.gbox_my_vers != 0x0A)
+		{
+			test_failf("gbox my_vers='a': got 0x%02X, expected 0x0A", cfg.gbox_my_vers);
+			failures++;
+		}
+		config_set(sec, "my_vers", v_ff);
+		if(cfg.gbox_my_vers != 0xFF)
+		{
+			test_failf("gbox my_vers='Ff': got 0x%02X, expected 0xFF", cfg.gbox_my_vers);
+			failures++;
+		}
+	}
+
+	/* Invalid / empty my_vers values must fall back to default without crashing */
+	{
+		const char *bad_vals[] = { "", "02.2A 811.XXDD", "123", "ZZ" };
+		size_t i;
+		for(i = 0; i < ARRAY_SIZE(bad_vals); i++)
+		{
+			char buf[32];
+			cs_strncpy(buf, bad_vals[i], sizeof(buf));
+			cfg.gbox_my_vers = 0x11;
+			config_set(sec, "my_vers", buf);
+			if(cfg.gbox_my_vers != GBOX_MY_VERS_DEF)
+			{
+				test_failf("gbox my_vers='%s': got 0x%02X, expected default 0x%02X",
+					bad_vals[i], cfg.gbox_my_vers, GBOX_MY_VERS_DEF);
+				failures++;
+			}
+		}
+	}
+
+	/* Valid and invalid my_cpu_api values with http_full_cfg=1 */
+	{
+		char c_40[] = "40";
+		char c_5[] = "5";
+		config_set(sec, "my_cpu_api", c_40);
+		if(cfg.gbox_my_cpu_api != 0x40)
+		{
+			test_failf("gbox my_cpu_api='40': got 0x%02X, expected 0x40", cfg.gbox_my_cpu_api);
+			failures++;
+		}
+		config_set(sec, "my_cpu_api", c_5);
+		if(cfg.gbox_my_cpu_api != 0x05)
+		{
+			test_failf("gbox my_cpu_api='5': got 0x%02X, expected 0x05", cfg.gbox_my_cpu_api);
+			failures++;
+		}
+
+		const char *bad_vals[] = { "", "400", "GG" };
+		size_t i;
+		for(i = 0; i < ARRAY_SIZE(bad_vals); i++)
+		{
+			char buf[16];
+			cs_strncpy(buf, bad_vals[i], sizeof(buf));
+			cfg.gbox_my_cpu_api = 0x11;
+			config_set(sec, "my_cpu_api", buf);
+			if(cfg.gbox_my_cpu_api != GBOX_MY_CPU_API_DEF)
+			{
+				test_failf("gbox my_cpu_api='%s': got 0x%02X, expected default 0x%02X",
+					bad_vals[i], cfg.gbox_my_cpu_api, GBOX_MY_CPU_API_DEF);
+				failures++;
+			}
+		}
+	}
+
+	/* my_password valid, empty, and invalid with http_full_cfg=1 */
+	{
+		char p_ok[] = "1234ABCD";
+		char p_empty[] = "";
+		char p_bad[] = "nothex!";
+		config_set(sec, "my_password", p_ok);
+		if(cfg.gbox_password != 0x1234ABCD)
+		{
+			test_failf("gbox my_password='1234ABCD': got 0x%08X", cfg.gbox_password);
+			failures++;
+		}
+		config_set(sec, "my_password", p_empty);
+		if(cfg.gbox_password != 0)
+		{
+			test_failf("gbox my_password='': got 0x%08X, expected 0", cfg.gbox_password);
+			failures++;
+		}
+		cfg.gbox_password = 0x1234ABCD;
+		config_set(sec, "my_password", p_bad);
+		if(cfg.gbox_password != 0)
+		{
+			test_failf("gbox my_password='nothex!': got 0x%08X, expected 0", cfg.gbox_password);
+			failures++;
+		}
+	}
+
+	cfg.http_full_cfg = saved_full_cfg;
+	cfg.gbox_my_vers = saved_my_vers;
+	cfg.gbox_my_cpu_api = saved_my_cpu_api;
+	cfg.gbox_password = saved_password;
+
+	return failures;
+}
+#endif
+
 /* ========================================================================= */
 /*  Entry point                                                              */
 /* ========================================================================= */
@@ -4416,6 +4547,9 @@ int run_all_tests(void)
 	failures += run_suite("config: parsers & formatters",  run_config_parser_tests);
 	failures += run_suite("config: port tab bounds",       run_porttab_parser_tests);
 	failures += run_suite("config: mk_t formatting/leaks", run_mk_t_tests);
+#ifdef MODULE_GBOX
+	failures += run_suite("gbox: config parsing & bounds", run_gbox_config_tests);
+#endif
 	failures += run_suite("core: b2i conversion",          run_b2i_tests);
 	failures += run_suite("core: cs_hexdump & cs_strncat", run_hexdump_tests);
 	failures += run_suite("core: b64decode termination",   run_b64decode_tests);
