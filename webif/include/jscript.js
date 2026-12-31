@@ -1,6 +1,16 @@
 var oReloadTimer = null;
 var oCounterTimer = null;
 
+/* Remove one-time reset actions from the address, so reloading the page does not repeat them */
+(function () {
+	if (!window.history || !history.replaceState || !window.location.search) return;
+	var params = window.location.search.substring(1).split('&');
+	var kept = params.filter(function (param) { return !/^action=reset/.test(param); });
+	if (kept.length === params.length) return;
+	history.replaceState(history.state, document.title,
+		window.location.pathname + (kept.length ? '?' + kept.join('&') : '') + window.location.hash);
+})();
+
 function reloadDocument() {
 	if(!withquery) history.pushState('', document.title, window.location.pathname);
 	else if (window.location.href.match(/(&amp;|&)action=\w+/)) history.pushState('', document.title, window.location.href.replace(/(&amp;|&)action=\w+/,''));
