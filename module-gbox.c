@@ -973,12 +973,15 @@ int32_t gbox_cmd_hello_rcvd(struct s_client *cli, uint8_t *data, int32_t n)
 
 	if(!(gbox_decode_cmd(data) == MSG_HELLO1))
 	{
-		gbox_decompress(data, &payload_len);
+		if(gbox_decompress(data, &payload_len, RECEIVE_BUFFER_SIZE) < 0)
+			{ return -1; }
 		cs_log_dump_dbg(D_READER, data, payload_len, "-> data decompressed (%d bytes):", payload_len);
 		ptr = data + 12;
 	}
 	else
 	{
+		if(payload_len < 12)
+			{ return -1; }
 		ptr = data + 11;
 		cs_log_dump_dbg(D_READER, data, payload_len, "decrypted data (%d bytes):", payload_len);
 	}

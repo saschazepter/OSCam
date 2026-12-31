@@ -50,6 +50,9 @@
 #include "cscrypt/rc6.h"
 #include "cscrypt/bn.h"
 #include "oscam-aes.h"
+#ifdef MODULE_GBOX
+#include "module-gbox-helper.h"
+#endif
 #ifdef WITH_CARDREADER
 #include "reader-common.h"
 #include "csctapi/icc_async.h"
@@ -4534,6 +4537,67 @@ static int run_gbox_config_tests(void)
 
 	return failures;
 }
+
+static int run_gbox_decompress_tests(void)
+{
+	int failures = 0;
+
+	/* gbox_decompress() 64-bit lzo_uint safety & output buffer bounds */
+	uint8_t buf[256];
+	uint8_t orig[128];
+	size_t i;
+	memset(buf, 0, sizeof(buf));
+	memset(orig, 0, sizeof(orig));
+	for(i = 0; i < 12; i++)
+		{ orig[i] = (uint8_t)(0xA0 + i); }
+	memcpy(buf, orig, sizeof(orig));
+
+	int32_t packed_len = (int32_t)sizeof(orig);
+	gbox_compress(buf, packed_len, &packed_len);
+
+	/* Reject decompression when packed_len <= max_len < unpacked_len (exercises LZO output bound) */
+	if(packed_len >= 64)
+	{
+		test_failf("gbox_compress compressible payload unexpectedly packed to %d bytes", packed_len);
+		failures++;
+	}
+	else
+	{
+		uint8_t small_buf[256];
+		memcpy(small_buf, buf, sizeof(small_buf));
+		int32_t small_len = packed_len;
+		if(gbox_decompress(small_buf, &small_len, 64) == 0)
+		{
+			test_failf("gbox_decompress accepted 128-byte payload into max_len=64");
+			failures++;
+		}
+	}
+
+	/* Valid round-trip */
+	int32_t unpacked_len = packed_len;
+	if(gbox_decompress(buf, &unpacked_len, (int32_t)sizeof(buf)) != 0 ||
+	   unpacked_len != (int32_t)sizeof(orig) || memcmp(buf, orig, sizeof(orig)) != 0)
+	{
+		test_failf("gbox_decompress round-trip failed (len=%d)", unpacked_len);
+		failures++;
+	}
+
+	/* Reject invalid length < 12 and packed_len > max_len */
+	int32_t short_len = 8;
+	if(gbox_decompress(buf, &short_len, (int32_t)sizeof(buf)) == 0)
+	{
+		test_failf("gbox_decompress accepted length < 12");
+		failures++;
+	}
+	int32_t over_len = 100;
+	if(gbox_decompress(buf, &over_len, 64) == 0)
+	{
+		test_failf("gbox_decompress accepted input length > max_len");
+		failures++;
+	}
+
+	return failures;
+}
 #endif
 
 /* ========================================================================= */
@@ -4549,6 +4613,7 @@ int run_all_tests(void)
 	failures += run_suite("config: mk_t formatting/leaks", run_mk_t_tests);
 #ifdef MODULE_GBOX
 	failures += run_suite("gbox: config parsing & bounds", run_gbox_config_tests);
+	failures += run_suite("gbox: decompression bounds",    run_gbox_decompress_tests);
 #endif
 	failures += run_suite("core: b2i conversion",          run_b2i_tests);
 	failures += run_suite("core: cs_hexdump & cs_strncat", run_hexdump_tests);
